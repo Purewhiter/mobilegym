@@ -8,6 +8,7 @@ import { useAppStrings } from '@/os/useAppStrings';
 import { useCalendarGestures } from '../hooks/useCalendarGestures';
 import * as TimeService from '@/os/TimeService';
 import { routes, type CalendarEventRouteState } from '../routes';
+import { formatEventReminder, readEventReminders } from '../utils/eventReminders';
 const calIcon = (name: string) => name ? `/@app-assets/Calendar/icons/${name}.svg` : '';
 
 const formatRangeCN = (startTs: number, endTs: number, allDay: boolean, allDayLabel: string) => {
@@ -34,15 +35,6 @@ export const CalendarEventDetailPage: React.FC = () => {
   const deleteEvent = useCalendarStore(s => s.deleteEvent);
   const s = useAppStrings(strings, stringsEn);
 
-  const formatReminderLabel = (minutesBefore: number | null | undefined): string => {
-    if (minutesBefore === undefined) return '';
-    if (minutesBefore === null) return s.remind_none;
-    if (minutesBefore === 0) return s.label_at_start;
-    if (minutesBefore === 60) return s.remind_1_hour_before;
-    if (minutesBefore === 24 * 60) return s.remind_1_day_before;
-    return `${s.remind_before_prefix}${minutesBefore}${s.remind_before_suffix_min}`;
-  };
-
   const event = eventId ? calendarEvents.find(e => e.id === eventId) : undefined;
 
   if (!event) {
@@ -61,6 +53,9 @@ export const CalendarEventDetailPage: React.FC = () => {
       </div>
     );
   }
+
+  const reminderLabel = readEventReminders(event).map(offset => formatEventReminder(offset, event.allDay, s)).join(s.reminder_separator)
+    || (event.reminderMinutesBefore === null ? s.remind_none : s.label_at_start);
 
   const handleDelete = () => {
     deleteEvent(event.id);
@@ -117,7 +112,7 @@ export const CalendarEventDetailPage: React.FC = () => {
               <div className="px-5 py-4">
                 <div className="text-[13px] text-app-text-muted dark:text-gray-400">{s.label_reminder}</div>
                 <div className="text-[15px] text-app-text dark:text-gray-100 mt-1">
-                  {formatReminderLabel(event.reminderMinutesBefore) || s.label_at_start}
+                  {reminderLabel}
                   {event.alarmEnabled ? s.detail_alarm_suffix : ''}
                 </div>
               </div>

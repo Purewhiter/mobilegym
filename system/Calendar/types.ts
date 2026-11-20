@@ -27,7 +27,10 @@ export interface CalendarEvent {
     allDay: boolean;
     startTs: number;
     endTs: number;
+    /** Closest reminder to the start time, or null when no reminder is set. */
     reminderMinutesBefore?: number | null;
+    /** Other reminders, expressed in minutes before the start time. */
+    additionalReminderMinutesBefore?: number[];
     alarmEnabled?: boolean;
     calendarAccount?: string;
     color?: string;

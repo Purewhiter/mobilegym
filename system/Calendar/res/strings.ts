@@ -106,6 +106,7 @@ export const strings = {
   // Common
   cancel: '取消',
   close: '关闭',
+  back: '返回',
   day_unit: '天',
 
   // Grid badges
@@ -134,6 +135,14 @@ export const strings = {
   remind_1_day_before: '提前1天',
   remind_before_prefix: '提前',
   remind_before_suffix_min: '分钟',
+  reminder_settings_title: '提醒设置',
+  reminder_minutes_before: '{minutes}分钟前',
+  reminder_two_days_before: '2天前',
+  reminder_one_week_before: '1周前',
+  reminder_day_of_event_at: '当天 {time}',
+  reminder_day_before_at: '前一天 {time}',
+  reminder_days_before_at: '{days}天前 {time}',
+  reminder_separator: '、',
 
   // Settings page reminder value labels
   settings_reminder_val_5_min: '5分钟前',

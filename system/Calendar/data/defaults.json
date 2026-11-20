@@ -5,7 +5,7 @@
     "showWeekNumber": false,
     "showAlmanacYiJi": false,
     "autoInsertAiEvent": false,
-    "defaultReminder": "15_minutes_before",
+    "defaultReminder": "0_minutes_before",
     "defaultAllDayReminder": "9_am_on_day",
     "defaultReminderLaterTime": "10_minutes",
     "holidayReminder": true,

@@ -7,6 +7,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Toast } from '@/os/components/Toast';
 import { MaskIcon } from '../components/MaskIcon';
 import { CalendarActionSheet } from '../components/CalendarActionSheet';
+import { CalendarPreferenceSection as Section, CalendarSwitchIndicator } from '../components/CalendarPreferences';
 import { strings } from '../res/strings';
 import { stringsEn } from '../res/strings.en';
 import { useAppStrings } from '@/os/useAppStrings';
@@ -14,15 +15,6 @@ import { useCalendarGestures } from '../hooks/useCalendarGestures';
 const calIcon = (name: string) => name ? `/@app-assets/Calendar/icons/${name}.svg` : '';
 
 /* ---- Local simple components (no SettingsContext dependency) ---- */
-const Section: React.FC<{ title?: string; children: React.ReactNode }> = ({ title, children }) => (
-    <div className="mb-3">
-        {title && <div className="px-4 pt-4 pb-1.5 text-[13px] text-app-text-muted">{title}</div>}
-        <div className="bg-app-surface dark:bg-[#2c2c2e] rounded-2xl overflow-hidden mx-4">
-            {children}
-        </div>
-    </div>
-);
-
 const Item: React.FC<{ title: string; value?: string; onClick?: () => void; bind?: React.HTMLAttributes<HTMLDivElement>; showDivider?: boolean }> = ({ title, value, onClick, bind, showDivider = true }) => (
     <div>
         <div className="flex items-center px-4 py-3.5 min-h-[52px]" {...(bind ?? { onClick })}>
@@ -41,13 +33,7 @@ const SwitchItem: React.FC<{ title: string; checked: boolean; onChange: (v: bool
         <div>
             <div className="flex items-center px-4 py-3.5 min-h-[52px]" onClick={() => onChange(!checked)}>
                 <span className="flex-1 text-[15px] text-app-text dark:text-gray-100">{title}</span>
-                <div
-                    className={`w-[44px] h-[26px] rounded-full flex items-center p-[2px] shrink-0
-                        ${checked ? 'bg-[#3482FF] justify-end' : 'bg-gray-300 dark:bg-gray-600 justify-start'}`}
-                    style={{ transition: 'background-color var(--app-duration-short) var(--app-easing-standard)' }}
-                >
-                    <div className="w-[22px] h-[22px] bg-app-surface rounded-full shadow-sm" />
-                </div>
+                <CalendarSwitchIndicator checked={checked} />
             </div>
             {showDivider && <div className="h-px bg-gray-100 dark:bg-gray-800 mx-4" />}
         </div>

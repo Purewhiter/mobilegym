@@ -104,6 +104,7 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   // Common
   cancel: 'Cancel',
   close: 'Close',
+  back: 'Back',
   day_unit: 'days',
 
   // Grid badges
@@ -132,6 +133,14 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   remind_1_day_before: '1 day before',
   remind_before_prefix: '',
   remind_before_suffix_min: ' minutes before',
+  reminder_settings_title: 'Reminder settings',
+  reminder_minutes_before: '{minutes} minutes before',
+  reminder_two_days_before: '2 days before',
+  reminder_one_week_before: '1 week before',
+  reminder_day_of_event_at: 'On the day at {time}',
+  reminder_day_before_at: 'The day before at {time}',
+  reminder_days_before_at: '{days} days before at {time}',
+  reminder_separator: ', ',
 
   // Settings page reminder value labels
   settings_reminder_val_5_min: '5 min before',

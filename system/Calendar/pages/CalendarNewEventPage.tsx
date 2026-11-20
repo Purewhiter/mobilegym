@@ -3,7 +3,7 @@ import { useLocation, useParams } from 'react-router-dom';
 import { IcNavForward, IcCalendarDays, IcCake, IcBookmark, IcTimer } from '../res/icons';
 import { MaskIcon } from '../components/MaskIcon';
 import { Toast } from '@/os/components/Toast';
-import { CalendarActionSheet } from '../components/CalendarActionSheet';
+import { KeyboardService } from '@/os/keyboard/KeyboardService';
 import { useCalendarStore, selectSelectedDate } from '../state';
 import { useShallow } from 'zustand/react/shallow';
 import type { CalendarEventType } from '../types';
@@ -13,6 +13,9 @@ import { useAppStrings } from '@/os/useAppStrings';
 import { useCalendarGestures } from '../hooks/useCalendarGestures';
 import * as TimeService from '@/os/TimeService';
 import { routes } from '../routes';
+import { applyEventTimeInput } from '../utils/calendarUtils';
+import { defaultEventReminder, eventReminderOptions, formatEventReminder, readEventReminders } from '../utils/eventReminders';
+import { CalendarReminderSettingsPage } from './CalendarReminderSettingsPage';
 const calIcon = (name: string) => name ? `/@app-assets/Calendar/icons/${name}.svg` : '';
 
 export const CalendarNewEventPage: React.FC = () => {
@@ -45,9 +48,12 @@ export const CalendarNewEventPage: React.FC = () => {
     const [notes, setNotes] = useState('');
     const [isAllDay, setIsAllDay] = useState(false);
     const [isAlarm, setIsAlarm] = useState(false);
-    const [reminderMinutesBefore, setReminderMinutesBefore] = useState<number | null>(0);
-    // The reminder picker lives in the URL (?sheet=reminder): system back closes it.
-    const reminderSheetOpen = new URLSearchParams(useLocation().search).get('sheet') === 'reminder';
+    const defaultTimedReminder = defaultEventReminder(settings, false);
+    const defaultAllDayReminder = defaultEventReminder(settings, true);
+    const [remindersEnabled, setRemindersEnabled] = useState(true);
+    const [reminderOffsets, setReminderOffsets] = useState(() => [defaultTimedReminder]);
+    // Keep the same editor draft when system Back returns from reminder settings.
+    const reminderSettingsOpen = new URLSearchParams(useLocation().search).get('sheet') === 'reminder';
     const [toast, setToast] = useState<{ visible: boolean; message: string }>({ visible: false, message: '' });
 
     const showToast = (message: string) => {
@@ -59,18 +65,6 @@ export const CalendarNewEventPage: React.FC = () => {
     const [endTs, setEndTs] = useState(() => selectedDate.getTime() + 90 * 60 * 1000);
     const [startTimeInput, setStartTimeInput] = useState('');
     const [endTimeInput, setEndTimeInput] = useState('');
-
-    const parseTimeInput = (v: string): { hour: number; minute: number } | null => {
-        const str = String(v || '').trim();
-        const m = str.match(/^(\d{1,2})\s*:\s*(\d{1,2})$/);
-        if (!m) return null;
-        const h = Number(m[1]);
-        const mi = Number(m[2]);
-        if (!Number.isFinite(h) || !Number.isFinite(mi)) return null;
-        if (h < 0 || h > 23) return null;
-        if (mi < 0 || mi > 59) return null;
-        return { hour: h, minute: mi };
-    };
 
     const syncTimeInputs = (st: number, et: number) => {
         const sd = TimeService.fromTimestamp(st);
@@ -90,7 +84,6 @@ export const CalendarNewEventPage: React.FC = () => {
         setNotes(existing.description ?? '');
         setIsAllDay(existing.allDay);
         setIsAlarm(Boolean(existing.alarmEnabled));
-        setReminderMinutesBefore(existing.reminderMinutesBefore ?? 0);
         setStartTs(existing.startTs);
         setEndTs(existing.endTs);
         syncTimeInputs(existing.startTs, existing.endTs);
@@ -107,27 +100,15 @@ export const CalendarNewEventPage: React.FC = () => {
     }, [existing, selectedDate]);
 
     useEffect(() => {
-        if (existing) return;
-        const v = settings.defaultReminder;
-        const minutes =
-            v === '0_minutes_before'
-                ? 0
-                : v === '5_minutes_before'
-                  ? 5
-                  : v === '15_minutes_before'
-                    ? 15
-                    : v === '30_minutes_before'
-                      ? 30
-                      : v === '60_minutes_before'
-                        ? 60
-                        : v === '1_day_before'
-                          ? 24 * 60
-                          : 0;
-        setReminderMinutesBefore(minutes);
-    }, [existing, settings.defaultReminder]);
+        const offsets = existing ? readEventReminders(existing) : [defaultTimedReminder];
+        setRemindersEnabled(offsets.length > 0);
+        setReminderOffsets(offsets.length > 0 ? offsets : [existing?.allDay ? defaultAllDayReminder : defaultTimedReminder]);
+    }, [existing, defaultAllDayReminder, defaultTimedReminder]);
 
-    useEffect(() => {
-        if (!isAllDay) return;
+    const changeAllDay = (allDay: boolean) => {
+        setIsAllDay(allDay);
+        setReminderOffsets([allDay ? defaultAllDayReminder : defaultTimedReminder]);
+        if (!allDay) return;
         const dayStart = TimeService.fromTimestamp(startTs);
         dayStart.setHours(0, 0, 0, 0);
         const nextDay = TimeService.fromTimestamp(dayStart.getTime());
@@ -135,7 +116,7 @@ export const CalendarNewEventPage: React.FC = () => {
         setStartTs(dayStart.getTime());
         setEndTs(nextDay.getTime());
         syncTimeInputs(dayStart.getTime(), nextDay.getTime());
-    }, [isAllDay]);
+    };
 
     const formatCN = (ts: number) => {
         const d = TimeService.fromTimestamp(ts);
@@ -150,15 +131,16 @@ export const CalendarNewEventPage: React.FC = () => {
 
     const applyStartTimeInput = () => {
         if (isAllDay) return;
-        const parsed = parseTimeInput(startTimeInput);
-        if (!parsed) {
+        const newTs = applyEventTimeInput(startTs, startTimeInput);
+        if (newTs === null) {
             showToast(s.toast_invalid_start_time);
             syncTimeInputs(startTs, endTs);
             return;
         }
-        const d = TimeService.fromTimestamp(startTs);
-        d.setHours(parsed.hour, parsed.minute, 0, 0);
-        const newTs = d.getTime();
+        if (newTs === startTs) {
+            syncTimeInputs(startTs, endTs);
+            return;
+        }
         const duration = Math.max(endTs - startTs, 0);
         const newEndTs = newTs + duration;
         setStartTs(newTs);
@@ -168,26 +150,24 @@ export const CalendarNewEventPage: React.FC = () => {
 
     const applyEndTimeInput = () => {
         if (isAllDay) return;
-        const parsed = parseTimeInput(endTimeInput);
-        if (!parsed) {
+        const newTs = applyEventTimeInput(endTs, endTimeInput);
+        if (newTs === null) {
             showToast(s.toast_invalid_end_time);
             syncTimeInputs(startTs, endTs);
             return;
         }
-        const d = TimeService.fromTimestamp(endTs);
-        d.setHours(parsed.hour, parsed.minute, 0, 0);
-        const clamped = Math.max(d.getTime(), startTs);
+        const clamped = newTs === endTs ? endTs : Math.max(newTs, startTs);
         setEndTs(clamped);
         syncTimeInputs(startTs, clamped);
     };
 
-    const reminderLabel = useMemo(() => {
-        if (reminderMinutesBefore === null) return s.remind_none;
-        if (reminderMinutesBefore === 0) return s.label_at_start;
-        if (reminderMinutesBefore === 60) return s.remind_1_hour_before;
-        if (reminderMinutesBefore === 24 * 60) return s.remind_1_day_before;
-        return `${s.remind_before_prefix}${reminderMinutesBefore}${s.remind_before_suffix_min}`;
-    }, [reminderMinutesBefore, s.remind_none, s.label_at_start, s.remind_1_hour_before, s.remind_1_day_before, s.remind_before_prefix, s.remind_before_suffix_min]);
+    const activeReminders = remindersEnabled ? reminderOffsets : [];
+    const reminderLabel = activeReminders.map(offset => formatEventReminder(offset, isAllDay, s)).join(s.reminder_separator) || s.remind_none;
+    const toggleReminderOffset = (offset: number) => {
+        setReminderOffsets(current => current.includes(offset)
+            ? current.filter(item => item !== offset)
+            : [...current, offset].sort((a, b) => a - b));
+    };
 
     const handleSave = () => {
         const t = title.trim();
@@ -195,15 +175,36 @@ export const CalendarNewEventPage: React.FC = () => {
             showToast(s.validation_title_required);
             return;
         }
+        let finalStartTs = startTs;
+        let finalEndTs = endTs;
+        if (!isAllDay) {
+            const enteredStartTs = applyEventTimeInput(startTs, startTimeInput);
+            if (enteredStartTs === null) {
+                showToast(s.toast_invalid_start_time);
+                syncTimeInputs(startTs, endTs);
+                return;
+            }
+            const enteredEndTs = applyEventTimeInput(endTs, endTimeInput);
+            if (enteredEndTs === null) {
+                showToast(s.toast_invalid_end_time);
+                syncTimeInputs(startTs, endTs);
+                return;
+            }
+            finalStartTs = enteredStartTs;
+            // A start-only edit keeps the duration, just like committing the start input on blur.
+            if (enteredEndTs !== endTs) finalEndTs = Math.max(enteredEndTs, finalStartTs);
+            else if (finalStartTs !== startTs) finalEndTs = finalStartTs + Math.max(0, endTs - startTs);
+        }
         const payload = {
             type: eventType,
             title: t,
             description: notes.trim() || undefined,
             location: undefined,
             allDay: isAllDay,
-            startTs,
-            endTs,
-            reminderMinutesBefore,
+            startTs: finalStartTs,
+            endTs: finalEndTs,
+            reminderMinutesBefore: activeReminders[0] ?? null,
+            additionalReminderMinutesBefore: activeReminders.length > 1 ? activeReminders.slice(1) : undefined,
             alarmEnabled: isAlarm,
             calendarAccount: s.default_account,
             color: undefined,
@@ -212,28 +213,14 @@ export const CalendarNewEventPage: React.FC = () => {
         const id = editing && eventId ? eventId : createEvent(payload);
         if (editing && eventId) updateEvent(eventId, payload);
         // Jump back to event day
-        setSelectedDate(TimeService.fromTimestamp(startTs));
+        setSelectedDate(TimeService.fromTimestamp(finalStartTs));
         if (editing) nav.push(routes.event, { eventId: id });
         else back();
     };
 
-    return (
-        <div className="flex flex-col h-full bg-app-surface dark:bg-black overflow-hidden">
+    const editor = (
+        <div className={`flex h-full flex-col bg-app-surface dark:bg-black ${reminderSettingsOpen ? 'invisible' : ''}`} inert={reminderSettingsOpen}>
             <Toast message={toast.message} visible={toast.visible} />
-            <CalendarActionSheet
-                open={reminderSheetOpen}
-                title={s.label_reminder}
-                onClose={() => back()}
-                items={[
-                    { id: 'none', title: s.remind_none, onClick: () => setReminderMinutesBefore(null) },
-                    { id: '0', title: s.label_at_start, onClick: () => setReminderMinutesBefore(0) },
-                    { id: '5', title: s.remind_5_min_before, onClick: () => setReminderMinutesBefore(5) },
-                    { id: '15', title: s.remind_15_min_before, onClick: () => setReminderMinutesBefore(15) },
-                    { id: '30', title: s.remind_30_min_before, onClick: () => setReminderMinutesBefore(30) },
-                    { id: '60', title: s.remind_1_hour_before, onClick: () => setReminderMinutesBefore(60) },
-                    { id: '1440', title: s.remind_1_day_before, onClick: () => setReminderMinutesBefore(24 * 60) },
-                ]}
-            />
             {/* Header: X  ...  ✓ */}
             <div className="flex items-center justify-between px-4 pt-10 pb-1 shrink-0">
                 <button {...bindBack()} className="p-2 text-black dark:text-white">
@@ -249,7 +236,7 @@ export const CalendarNewEventPage: React.FC = () => {
             </div>
 
             {/* Scrollable body */}
-            <div className="flex-1 overflow-y-auto px-5">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5" data-scroll-container="calendar-event-editor" data-scroll-direction="vertical">
                 {/* Title */}
                 <h1 className="text-3xl font-normal text-black dark:text-white mb-4">{editing ? s.edit_event : s.create_event}</h1>
 
@@ -283,7 +270,7 @@ export const CalendarNewEventPage: React.FC = () => {
                 <div className="divide-y divide-gray-100 dark:divide-gray-800">
                     {/* All day */}
                     <Row label={s.label_all_day}>
-                        <Toggle value={isAllDay} onChange={setIsAllDay} />
+                        <Toggle value={isAllDay} onChange={changeAllDay} />
                     </Row>
 
                     {/* Start time */}
@@ -343,17 +330,18 @@ export const CalendarNewEventPage: React.FC = () => {
                     </Row>
 
                     {/* Reminder */}
-                    <Row label={s.label_reminder}>
-                        <button
-                            {...(eventId
-                                ? bindNav(routes.eventEdit, { params: { eventId }, search: { sheet: 'reminder' } })
-                                : bindNav(routes.newEvent, { search: { sheet: 'reminder' } }))}
-                            className="flex items-center gap-1"
-                        >
-                            <span className="text-gray-400">{reminderLabel}</span>
-                            <IcNavForward size={18} className="text-gray-300" />
-                        </button>
-                    </Row>
+                    <button type="button" data-keep-keyboard="true"
+                        {...(eventId
+                            ? bindNav(routes.eventEdit, { params: { eventId }, search: { sheet: 'reminder' }, beforeTrigger: () => KeyboardService.hide() })
+                            : bindNav(routes.newEvent, { search: { sheet: 'reminder' }, beforeTrigger: () => KeyboardService.hide() }))}
+                        className="flex w-full items-center justify-between gap-3 py-4 text-left"
+                    >
+                        <span className="shrink-0 text-lg text-app-text">{s.label_reminder}</span>
+                        <span className="flex items-center gap-1 text-right text-app-text-muted">
+                            {reminderLabel}
+                            <IcNavForward size={18} className="shrink-0" aria-hidden="true" />
+                        </span>
+                    </button>
 
                     {/* Alarm */}
                     <Row label={s.label_alarm}>
@@ -379,6 +367,22 @@ export const CalendarNewEventPage: React.FC = () => {
                     </div>
                 </div>
             </div>
+        </div>
+    );
+
+    return (
+        <div className="relative h-full overflow-hidden">
+            {editor}
+            {reminderSettingsOpen && (
+                <CalendarReminderSettingsPage
+                    enabled={remindersEnabled}
+                    allDay={isAllDay}
+                    options={eventReminderOptions(settings, isAllDay, reminderOffsets)}
+                    selected={reminderOffsets}
+                    onToggleEnabled={() => setRemindersEnabled(enabled => !enabled)}
+                    onToggleOffset={toggleReminderOffset}
+                />
+            )}
         </div>
     );
 };

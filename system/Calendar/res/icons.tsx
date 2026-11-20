@@ -5,6 +5,8 @@ import {
   Cake,
   Calendar,
   CalendarDays,
+  Check,
+  ChevronLeft,
   ChevronRight,
   MoreVertical,
   Plus,
@@ -13,9 +15,11 @@ import {
 
 // ── Navigation ────────────────────────────────────────────
 export const IcNavForward = ChevronRight;
+export const IcNavBack = ChevronLeft;
 
 // ── Common actions ────────────────────────────────────────
 export const IcAdd = Plus;
+export const IcCheck = Check;
 export const IcMore = MoreVertical;
 export const IcMoreVert = MoreVertical;
 
@@ -32,7 +36,9 @@ export const IcLauncher = Calendar;
 // ── Registry for dynamic lookup ───────────────────────────
 export const ICON_REGISTRY: Record<string, any> = {
   IcNavForward,
+  IcNavBack,
   IcAdd,
+  IcCheck,
   IcMore,
   IcMoreVert,
   IcCalendar,

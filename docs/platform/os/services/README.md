@@ -157,6 +157,8 @@ __OS__.notifications.onPush(notification => { /* … */ });
 
 Notifications are **volatile** — refreshing the browser clears them. The notification shade UI in `SystemShell` subscribes to the service and renders the queue.
 
+**Pending (low priority) — Calendar event reminders.** Calendar saves the reminder lead time and alarm preference with the event. Triggering the notification or audible reminder at the scheduled simulated time is pending.
+
 ## KeyboardService
 
 Soft-keyboard control and IME state. Surface for `__OS__.keyboard`.

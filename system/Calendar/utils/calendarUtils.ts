@@ -135,6 +135,20 @@ export const formatCalendarDateKey = (date: Date): string => {
     return `${year}-${month}-${day}`;
 };
 
+/** Apply a minute-precision input without changing an untouched timestamp. */
+export function applyEventTimeInput(timestamp: number, value: string): number | null {
+    const match = value.trim().match(/^(\d{1,2})\s*:\s*(\d{1,2})$/);
+    if (!match) return null;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour > 23 || minute > 59) return null;
+
+    const date = TimeService.fromTimestamp(timestamp);
+    if (date.getHours() === hour && date.getMinutes() === minute) return timestamp;
+    date.setHours(hour, minute, 0, 0);
+    return date.getTime();
+}
+
 export const buildEventDateKeySet = (events: CalendarEventTimeRange[]): Set<string> => {
     const keys = new Set<string>();
 
