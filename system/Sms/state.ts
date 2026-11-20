@@ -101,10 +101,6 @@ export function isValidPhoneNumber(value: string): boolean {
 export function ensureConversation(recipient: string, phoneNumber?: string): string {
   const normalized = recipient.trim();
   if (!normalized) return '';
-  const existing = ContentResolver.query<Conversation>(
-    `content://sms/conversations?sender=${encodeURIComponent(normalized)}`,
-  ).items[0];
-  if (existing) return existing.id;
   const uri = ContentResolver.insert('content://sms/conversations', {
     sender: normalized,
     ...(phoneNumber ? { phoneNumber } : {}),

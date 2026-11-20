@@ -203,6 +203,15 @@ function runsExplorerPlugin() {
             || fs.existsSync(path.join(dir, 'trajectory'));
         };
         const isDirEntry = (e: fs.Dirent) => e.isDirectory() || e.isSymbolicLink();
+        const isResolvedDir = (parent: string, e: fs.Dirent) => {
+          if (e.isDirectory()) return true;
+          if (!e.isSymbolicLink()) return false;
+          try {
+            return fs.statSync(path.join(parent, e.name)).isDirectory();
+          } catch {
+            return false;
+          }
+        };
 
         // /api/runs - list runs (supports nested dirs like agent/timestamp)
         if (pathParts.length === 0) {
@@ -283,7 +292,7 @@ function runsExplorerPlugin() {
           try {
             const entries = fs.readdirSync(runDir, { withFileTypes: true });
             const files = entries.filter(e => e.isFile()).map(e => e.name);
-            const dirs = entries.filter(e => e.isDirectory()).map(e => e.name);
+            const dirs = entries.filter(e => isResolvedDir(runDir, e)).map(e => e.name);
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ files, directories: dirs }));
           } catch (err: any) {
@@ -304,7 +313,7 @@ function runsExplorerPlugin() {
           
           try {
             const entries = fs.readdirSync(trajDir, { withFileTypes: true });
-            const tasks = entries.filter(e => e.isDirectory()).map(e => e.name);
+            const tasks = entries.filter(e => isResolvedDir(trajDir, e)).map(e => e.name);
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ tasks }));
           } catch (err: any) {

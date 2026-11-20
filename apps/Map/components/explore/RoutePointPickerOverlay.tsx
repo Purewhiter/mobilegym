@@ -97,14 +97,17 @@ export const RoutePointPickerOverlay: React.FC<{
     setSuggestionsLoading(true);
 
     const run = async () => {
+      const offlineOnly = !google || !hasGoogleMapsApiKey();
       const offline = await getAutocompleteOffline({
         input: trimmedQuery,
         locale,
         placesOnly: true,
+        requireOfflineCoordinates: offlineOnly,
+        allowSearchIndexFallback: offlineOnly,
       });
       if (cancelled) return;
-      if (offline.source === 'autocomplete_index') {
-        console.log(`[Map][离线] 路线选点提示: "${trimmedQuery}" 命中 autocomplete_index -> ${offline.predictions.length} 个地点`);
+      if (offline.source !== 'miss') {
+        console.log(`[Map][离线] 路线选点提示: "${trimmedQuery}" 命中 ${offline.source} -> ${offline.predictions.length} 个地点`);
         setPredictions(
           offline.predictions.map((item) => ({
             placeId: item.place_id,
@@ -117,27 +120,7 @@ export const RoutePointPickerOverlay: React.FC<{
         return;
       }
 
-      if (!google || !hasGoogleMapsApiKey()) {
-        const fallback = await getAutocompleteOffline({
-          input: trimmedQuery,
-          locale,
-          placesOnly: true,
-          allowSearchIndexFallback: true,
-        });
-        if (cancelled) return;
-        if (fallback.predictions.length > 0) {
-          console.log(`[Map][离线未命中] 路线选点提示: "${trimmedQuery}" 没有 autocomplete_index，Google key 不可用，使用 search_index 兜底 -> ${fallback.predictions.length} 个地点`);
-          setPredictions(
-            fallback.predictions.map((item) => ({
-              placeId: item.place_id,
-              mainText: item.main_text,
-              secondaryText: item.secondary_text,
-              distanceMeters: item.distance_meters,
-            })),
-          );
-          setSuggestionsLoading(false);
-          return;
-        }
+      if (!google || offlineOnly) {
         console.log(`[Map][离线未命中] 路线选点提示: "${trimmedQuery}" 未命中 autocomplete_index/search_index，Google key 不可用`);
         setPredictions([]);
         setSuggestionsLoading(false);

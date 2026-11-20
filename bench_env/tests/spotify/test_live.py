@@ -406,3 +406,26 @@ async def test_spotify_live_negative_rejects_noop(
     task = make_task()
     res = await _run(env, task, _noop, _empty_answer)
     assert not res.success, f"{name} negative unexpectedly passed:\n{_format(res)}"
+
+
+@pytest.mark.parametrize("back_control", ["header", "system"])
+async def test_return_from_new_playlist_keeps_spotify_open(env: MobileGymEnv, back_control: str) -> None:
+    await env.reset(app_ids=["spotify"])
+    await env.open_app("spotify", wait_stable=True)
+    await env.page.evaluate("() => window.__OS__.openApp('spotify', '/create?view=naming')")
+    await env.page.locator("input:visible").fill("Playlist back regression")
+    await env.page.locator('[data-action="create.playlist.submit"]').evaluate("button => button.click()")
+    await env.page.wait_for_function(
+        "() => window.__OS__.getAppRoute()?.path.startsWith('/playlist/')",
+    )
+    playlist = await env.get_route()
+    assert playlist["app"] == "spotify" and playlist["depth"] > 0
+
+    if back_control == "header":
+        back = env.page.locator('[data-resident-screen="active"] button[data-trigger="system.back"]')
+        await back.evaluate("button => button.click()")
+    else:
+        await env.page.evaluate("() => window.__OS__.handleBack()")
+
+    await env.page.wait_for_function("path => window.__OS__.getAppRoute()?.path !== path", arg=playlist["path"])
+    assert await env.get_route() == {"app": "spotify", "path": "/?tab=all", "depth": 0}

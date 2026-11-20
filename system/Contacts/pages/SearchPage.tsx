@@ -54,10 +54,7 @@ export const SearchPage: React.FC = () => {
       .slice(0, 50);
   }, [contacts, query]);
 
-  // Opening a contact card is not contacting anyone. `lastContactedAt` is
-  // written by the call / SMS actions on the detail page, where a message
-  // actually goes out -- matching ContactsContract, where LAST_TIME_CONTACTED
-  // tracks communication and browsing leaves no trace.
+  // Save the search term when the user opens a result.
   const bindOpenContact = (contactId: string) => bindNav(routes.contact, {
     params: { contactId },
     beforeTrigger: () => {

@@ -37,7 +37,7 @@ export const ContactDetailPage: React.FC = () => {
   const locale = useLocale();
   const isEnglish = locale === 'en';
   const { contactId } = useParams<{ contactId: string }>();
-  const { bindBack, bindNav, back } = useContactsGestures();
+  const { bindBack, bindNav, bindTap, back } = useContactsGestures();
   const s = useAppStrings(strings, stringsEn);
   const contact = useContact(contactId);
 
@@ -79,6 +79,12 @@ export const ContactDetailPage: React.FC = () => {
 
   const avatarText = (contact.displayName?.trim()?.[0] ?? '#').toUpperCase();
   const primaryPhone = contact.phones?.find((phone) => phone.isPrimary)?.number ?? contact.phones?.[0]?.number ?? '';
+  const openSmsComposer = (number: string) => {
+    window.__OS__?.startActivity(
+      { action: 'ACTION_VIEW', scheme: 'sms', data: { address: number.trim(), recipientName: contact.displayName } },
+      { newTask: true },
+    );
+  };
 
   return (
     <div className="h-full w-full bg-app-bg flex flex-col">
@@ -170,14 +176,10 @@ export const ContactDetailPage: React.FC = () => {
               <button
                 type="button"
                 className="w-full px-5 py-4 flex items-center justify-between active:bg-black/5 text-left"
-                onClick={() => {
-                  recordLastContacted(contact.id);
-                  showToast(
-                    primaryPhone
-                      ? `${isEnglish ? 'Simulated SMS:' : '模拟短信：'} ${primaryPhone}`
-                      : (isEnglish ? 'This contact has no phone number' : '该联系人没有号码'),
-                  );
-                }}
+                disabled={!primaryPhone.trim()}
+                {...(primaryPhone.trim() ? bindTap({ kind: 'action', id: 'contacts.detail.sms.compose' }, {
+                  onTrigger: () => openSmsComposer(primaryPhone),
+                }) : {})}
               >
                 <span className="text-[16px] font-semibold text-app-text">{s.action_sms}</span>
                 <span className="inline-flex items-center gap-2">
@@ -201,6 +203,7 @@ export const ContactDetailPage: React.FC = () => {
                     className="w-full px-5 py-4 flex items-center justify-between active:bg-black/5 text-left"
                     onClick={() => showToast(isEnglish ? 'Phone item is not implemented yet' : '电话条目（未实现）')}
                     onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
                         showToast(isEnglish ? 'Phone item is not implemented yet' : '电话条目（未实现）');
@@ -228,13 +231,14 @@ export const ContactDetailPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        aria-label={isEnglish ? 'SMS' : '短信'}
+                        aria-label={s.action_sms}
                         className="w-10 h-10 rounded-full flex items-center justify-center active:bg-black/5"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          recordLastContacted(contact.id);
-                          showToast(`${isEnglish ? 'Simulated SMS:' : '模拟短信：'} ${phone.number}`);
-                        }}
+                        disabled={!phone.number.trim()}
+                        {...(phone.number.trim() ? bindTap({ kind: 'action', id: 'contacts.detail.item.composeSms' }, {
+                          params: { phoneId: phone.id },
+                          stopPropagation: true,
+                          onTrigger: () => openSmsComposer(phone.number),
+                        }) : {})}
                       >
                         <SymbolIcon name={IcSymbolMessages} size={18} className="text-gray-700" />
                       </button>

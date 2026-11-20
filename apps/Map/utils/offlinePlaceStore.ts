@@ -325,9 +325,15 @@ export async function searchPlacesOffline(
 
   const cache = readPlacesL2Cache();
   const cached = pickReusableCachedSearch(cache.searches[indexKey], searchCenter);
-  if (cached?.results.length) {
+  const cachedResults = indexKey === '加油站'
+    ? cached?.results.filter((result) => {
+      const place = snap.places[result.placeId] ?? result;
+      return place.primaryType === 'gas_station' || place.types?.includes('gas_station');
+    })
+    : cached?.results;
+  if (cachedResults?.length) {
     const effectiveDistanceOrigin = distanceOrigin ?? searchCenter;
-    const page = cached.results.slice(offset, offset + pageSize).map((c) => ({
+    const page = cachedResults.slice(offset, offset + pageSize).map((c) => ({
       ...c,
       distanceMeters: effectiveDistanceOrigin
         ? Math.round(haversineMeters(effectiveDistanceOrigin.lat, effectiveDistanceOrigin.lng, c.lat, c.lng))
@@ -336,7 +342,7 @@ export async function searchPlacesOffline(
     const nextOffset = offset + pageSize;
     return {
       results: page,
-      nextPageToken: nextOffset < cached.results.length ? `${OFFLINE_TOKEN_PREFIX}${nextOffset}` : undefined,
+      nextPageToken: nextOffset < cachedResults.length ? `${OFFLINE_TOKEN_PREFIX}${nextOffset}` : undefined,
     };
   }
 
@@ -426,7 +432,7 @@ function buildFallbackAutocomplete(
 
     for (const id of snap.search_index[key] || []) {
       const row = snap.places[id];
-      if (!row) continue;
+      if (!row || !Number.isFinite(row.lat) || !Number.isFinite(row.lng)) continue;
       const name = getOfflinePlaceRowName(row, locale);
       if (!name || seen.has(`p:${id}`)) continue;
       out.push({
@@ -453,6 +459,7 @@ export async function getAutocompleteOffline(options: {
   placesOnly?: boolean;
   limit?: number;
   allowSearchIndexFallback?: boolean;
+  requireOfflineCoordinates?: boolean;
 }): Promise<OfflineAutocompleteLookup> {
   const q = options.input.trim();
   if (!q) return { predictions: [], source: 'miss' };
@@ -464,12 +471,20 @@ export async function getAutocompleteOffline(options: {
   const limit = options.limit ?? 10;
   const autocompleteIndex = snap.autocomplete_index || {};
   if (Object.prototype.hasOwnProperty.call(autocompleteIndex, q)) {
+    const localDetails = options.requireOfflineCoordinates ? readPlacesL2Cache().placeDetails : undefined;
     const cached = (autocompleteIndex[q] || [])
       .map(normalizeAutocompletePrediction)
       .filter((p): p is OfflineAutocompletePrediction => p !== null)
       .filter((p) => !placesOnly || p.kind === 'place')
+      .filter((p) => {
+        if (!options.requireOfflineCoordinates || p.kind !== 'place') return true;
+        const row = localDetails?.[p.place_id] ?? snap.places[p.place_id];
+        return Number.isFinite(row?.lat) && Number.isFinite(row?.lng);
+      })
       .slice(0, limit);
-    return { predictions: cached, source: 'autocomplete_index' };
+    if (cached.length || !options.requireOfflineCoordinates) {
+      return { predictions: cached, source: 'autocomplete_index' };
+    }
   }
 
   if (options.allowSearchIndexFallback) {

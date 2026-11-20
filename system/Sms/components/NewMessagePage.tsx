@@ -36,19 +36,21 @@ export const NewMessagePage: React.FC = () => {
     const intentData = useMemo(() => {
         const os = window.__OS__;
         const payload = os?.getIntentPayload?.(activityId) ?? os?.getIntentPayload?.('sms');
-        return (payload as { data?: Record<string, any> } | null)?.data;
+        return (payload as { data?: Record<string, unknown> } | null)?.data;
     }, [activityId]);
+    const intentAddress = typeof intentData?.address === 'string' ? intentData.address : null;
+    const contactName = intentAddress && isValidPhoneNumber(intentAddress) && typeof intentData?.recipientName === 'string'
+        ? intentData.recipientName.trim()
+        : '';
     const [recipient, setRecipient] = useState(
-        () => (typeof intentData?.address === 'string' ? intentData.address : null)
-            ?? queryParams.get('address')
-            ?? '',
+        () => contactName || (intentAddress ?? queryParams.get('address') ?? ''),
     );
     const [message, setMessage] = useState(
         () => (typeof intentData?.body === 'string' ? intentData.body : null)
             ?? queryParams.get('body')
             ?? '',
     );
-    const [boundPhone, setBoundPhone] = useState<string | null>(null);
+    const [boundPhone, setBoundPhone] = useState<string | null>(() => contactName ? intentAddress : null);
     const [showSuggestions, setShowSuggestions] = useState(false);
 
     const allContacts = useMemo(() => {

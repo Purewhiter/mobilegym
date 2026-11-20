@@ -1,7 +1,6 @@
 import React, { useCallback, useRef } from 'react';
-import { MemoryRouter, Route, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { MemoryRouter, Route, UNSAFE_NavigationContext, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ActivityRouteHost } from '../../os/components/ActivityRouteHost';
-import { UNSAFE_NavigationContext } from 'react-router';
 import { applySkinToThemeColors } from '../../os/SkinService';
 import { useDarkMode } from '../../os/hooks/useDarkMode';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
@@ -58,10 +57,10 @@ import { routes } from './routes';
 
 const NavigationHandler: React.FC = () => {
   const navigate = useNavigate();
-  const navigator = (React.useContext(UNSAFE_NavigationContext as any) as { navigator?: { index?: number } })?.navigator;
+  const { navigator } = React.useContext(UNSAFE_NavigationContext);
 
   const handleBack = useCallback(() => {
-    const index = (navigator as any).index || 0;
+    const index = (navigator as { index?: number }).index ?? 0;
     if (index > 0) {
       navigate(-1);
       return true;

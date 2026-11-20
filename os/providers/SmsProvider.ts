@@ -56,12 +56,24 @@ function updateConversationThread(
   });
 }
 
+function smsPhoneKey(phoneNumber: string): string {
+  const digits = phoneNumber.replace(/\D/g, '');
+  return digits.length === 13 && digits.startsWith('86') ? digits.slice(2) : digits;
+}
+
 function ensureConversationInternal(recipient: string, phoneNumber?: string): string {
   const normalized = recipient.trim();
   if (!normalized) return '';
 
-  // Try to find existing conversation by sender name
-  const existing = useSmsProviderStore.getState().conversations.find((conversation) => conversation.sender === normalized);
+  const conversations = useSmsProviderStore.getState().conversations;
+  const phoneKey = phoneNumber ? smsPhoneKey(phoneNumber) : '';
+  if (phoneKey) {
+    const byPhone = conversations.find((c) => c.phoneNumber && smsPhoneKey(c.phoneNumber) === phoneKey);
+    if (byPhone) return byPhone.id;
+  }
+
+  // Legacy threads can have a sender name without an attached phone number.
+  const existing = conversations.find((c) => c.sender === normalized && (!phoneNumber || !c.phoneNumber));
   if (existing) {
     // If found but missing phoneNumber, patch it if we now have one
     if (phoneNumber && !existing.phoneNumber) {
@@ -71,14 +83,6 @@ function ensureConversationInternal(recipient: string, phoneNumber?: string): st
       });
     }
     return existing.id;
-  }
-
-  // Also try finding by phoneNumber if provided
-  if (phoneNumber) {
-    const byPhone = useSmsProviderStore.getState().conversations.find(
-      (c) => c.phoneNumber === phoneNumber,
-    );
-    if (byPhone) return byPhone.id;
   }
 
   const conversationId = randomId('conv');

@@ -62500,12 +62500,12 @@
       "lat": 39.966504,
       "lng": 116.32930300000001,
       "types": [
-        "gas_station",
+        "electric_vehicle_charging_station",
         "point_of_interest",
         "service",
         "establishment"
       ],
-      "primaryType": "gas_station",
+      "primaryType": "electric_vehicle_charging_station",
       "formattedAddress": {
         "zh": "中国北京市海淀区北下关篱笆房路X88H+JP3 邮政编码: 100086",
         "en": "X88H+JP3, Li Ba Fang Lu, 北下关 Hai Dian Qu, Bei Jing Shi, China, 100086"
@@ -62513,7 +62513,7 @@
       "distanceMeters": 1466,
       "details": {
         "types": [
-          "gas_station",
+          "electric_vehicle_charging_station",
           "service",
           "point_of_interest",
           "establishment"
@@ -62532,10 +62532,10 @@
           "en": "EV Charging Station"
         },
         "primaryTypeDisplayName": {
-          "zh": "加油站",
-          "en": "Gas station"
+          "zh": "电动汽车充电站",
+          "en": "Electric vehicle charging station"
         },
-        "primaryType": "gas_station",
+        "primaryType": "electric_vehicle_charging_station",
         "restroom": true,
         "paymentOptions": {
           "acceptsCreditCards": true,
@@ -62679,12 +62679,12 @@
       "lat": 39.973020999999996,
       "lng": 116.335456,
       "types": [
-        "gas_station",
+        "electric_vehicle_charging_station",
         "point_of_interest",
         "service",
         "establishment"
       ],
-      "primaryType": "gas_station",
+      "primaryType": "electric_vehicle_charging_station",
       "formattedAddress": {
         "zh": "中国北京市海淀区白塔庵路X8FP+654 邮政编码: 100086",
         "en": "X8FP+654, Bai Ta An Lu, Hai Dian Qu, Bei Jing Shi, China, 100086"
@@ -62692,7 +62692,7 @@
       "distanceMeters": 763,
       "details": {
         "types": [
-          "gas_station",
+          "electric_vehicle_charging_station",
           "point_of_interest",
           "service",
           "establishment"
@@ -62711,10 +62711,10 @@
           "en": "Beijing Liantong Longfu Automobile Sales & Service Co., Ltd. Public Charging Station"
         },
         "primaryTypeDisplayName": {
-          "zh": "加油站",
-          "en": "Gas station"
+          "zh": "电动汽车充电站",
+          "en": "Electric vehicle charging station"
         },
-        "primaryType": "gas_station",
+        "primaryType": "electric_vehicle_charging_station",
         "restroom": true,
         "paymentOptions": {
           "acceptsCreditCards": true,
@@ -62803,12 +62803,12 @@
       "lat": 39.980008999999995,
       "lng": 116.34839199999999,
       "types": [
-        "gas_station",
+        "electric_vehicle_charging_station",
         "point_of_interest",
         "service",
         "establishment"
       ],
-      "primaryType": "gas_station",
+      "primaryType": "electric_vehicle_charging_station",
       "formattedAddress": {
         "zh": "中国北京市海淀区学院路37号北京航空航天大学天行网球馆侧面 邮政编码: 100190",
         "en": "China, Bei Jing Shi, Hai Dian Qu, Xue Yuan Lu, 37号北京航空航天大学天行网球馆侧面 邮政编码: 100190"
@@ -62816,7 +62816,7 @@
       "distanceMeters": 1364,
       "details": {
         "types": [
-          "gas_station",
+          "electric_vehicle_charging_station",
           "service",
           "point_of_interest",
           "establishment"
@@ -62840,10 +62840,10 @@
           "en": "Tesla Charging Station"
         },
         "primaryTypeDisplayName": {
-          "zh": "加油站",
-          "en": "Gas station"
+          "zh": "电动汽车充电站",
+          "en": "Electric vehicle charging station"
         },
-        "primaryType": "gas_station",
+        "primaryType": "electric_vehicle_charging_station",
         "restroom": true,
         "paymentOptions": {
           "acceptsCreditCards": true,
@@ -100405,10 +100405,6 @@
       "ChIJ9YMG4WJR8DURbiUWDmoBSq8",
       "ChIJN1Qvi6RW8DURTzx6SGNLXhM",
       "ChIJgVHcREBR8DURuSbqCiRGFlU",
-      "ChIJkVurtfpT8DUR3YvrgH5y6sU",
-      "ChIJG7_-sgpU8DURoQ8kyKkElDM",
-      "ChIJQXYW6OBT8DURkDABq1tMxDU",
-      "ChIJHYlc4GJR8DURAMyjpY8t7_0",
       "ChIJIXTDwI9T8DURDbSoCBS_uhc",
       "ChIJ7zSZUG9R8DUROGSbdT-f1Cg",
       "ChIJRfAQWoRU8DURa5NnTPVZvSc",
@@ -100447,6 +100443,11 @@
       "ChIJsYxueTJU8DURZljU3ZdRPps",
       "ChIJH6dbaT1R8DURVCh1t1GhPW8",
       "ChIJIXaKnEBR8DUR0-12O_X8OeY"
+    ],
+    "充电站": [
+      "ChIJkVurtfpT8DUR3YvrgH5y6sU",
+      "ChIJG7_-sgpU8DURoQ8kyKkElDM",
+      "ChIJQXYW6OBT8DURkDABq1tMxDU"
     ],
     "酒店": [
       "ChIJZZ0GygBU8DURMspS2oHO6-w",
