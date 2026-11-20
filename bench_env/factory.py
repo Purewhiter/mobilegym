@@ -126,6 +126,16 @@ def get_agent_name(config: ConfigType) -> str:
     return get_agent_class(agent_name).__name__
 
 
+def should_capture_screenshots(config: ConfigType) -> bool:
+    """Skip Playwright JPEG capture only when nothing consumes screenshots."""
+    config = _as_runner_config(config)
+    return not (
+        getattr(config, "agent", None) == "replay"
+        and getattr(config, "no_save_trajectory", False)
+        and getattr(config, "judge_mode", "auto") == "state"
+    )
+
+
 async def create_env(config: ConfigType) -> Any:
     """Create environment instance based on device type."""
     config = _as_runner_config(config)
@@ -170,6 +180,7 @@ async def create_env(config: ConfigType) -> Any:
             settle=getattr(config, "settle", "fixed"),
             env_seed=_env_seed(config),
             sim_time=resolve_sim_time(config),
+            capture_screenshots=should_capture_screenshots(config),
             verbose=verbose,
             viewport_size=(360, 800),
             physical_size=physical_size,

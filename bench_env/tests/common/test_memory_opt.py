@@ -110,3 +110,22 @@ def test_finish_run_summary_matches_memory_logic() -> None:
             r.get("id") for r in results if not r.get("is_success") and not _is_error(r)
         ]
         assert summary["error_tasks"] == [r.get("id") for r in results if _is_error(r)]
+
+
+def test_should_capture_screenshots_skips_only_headless_state_replay() -> None:
+    from bench_env.config import RunnerConfig
+    from bench_env.factory import should_capture_screenshots
+
+    assert not should_capture_screenshots(
+        RunnerConfig(agent="replay", model_name=None, no_save_trajectory=True, judge_mode="state")
+    )
+    # Saving trajectory (differential screenshot replay), VLM judge, or vision agents must keep screenshots.
+    assert should_capture_screenshots(
+        RunnerConfig(agent="replay", model_name=None, no_save_trajectory=False, judge_mode="state")
+    )
+    assert should_capture_screenshots(
+        RunnerConfig(agent="replay", model_name=None, no_save_trajectory=True, judge_mode="auto")
+    )
+    assert should_capture_screenshots(
+        RunnerConfig(agent="generic_v2", model_name=None, no_save_trajectory=True, judge_mode="state")
+    )

@@ -62,6 +62,7 @@ class EnvPool:
         viewport_size: tuple[int, int] = (360, 800),
         physical_size: tuple[int, int] = (1080, 2400),
         device_scale_factor: float = 3,
+        capture_screenshots: bool = True,
         verbose: bool = True,
     ):
         self.url = url
@@ -78,6 +79,7 @@ class EnvPool:
         self.viewport_size = viewport_size
         self.physical_size = physical_size
         self.device_scale_factor = device_scale_factor
+        self.capture_screenshots = capture_screenshots
         self.verbose = verbose
         
         self._pw = None
@@ -119,6 +121,7 @@ class EnvPool:
             "settle": self.settle,
             "env_seed": self.env_seed,
             "sim_time": self.sim_time,
+            "capture_screenshots": self.capture_screenshots,
             "verbose": self.verbose,
         }
 

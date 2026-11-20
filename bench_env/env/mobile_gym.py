@@ -394,6 +394,7 @@ class MobileGymEnv(BaseMobileEnv):
         settle: str = "fixed",
         env_seed: Optional[int] = None,
         sim_time: Union[None, str, int, dict] = None,
+        capture_screenshots: bool = True,
         verbose: bool = True,
         worker_id: int = -1,
     ):
@@ -432,6 +433,7 @@ class MobileGymEnv(BaseMobileEnv):
         # Simulated time the page booted at in this episode (__SIM_TIME__.getBootTime).
         self.sim_boot_time: Optional[int] = None
         self.last_idle: Optional[dict] = None
+        self.capture_screenshots = capture_screenshots
         self.verbose = verbose
 
         self.physical_width, self.physical_height = physical_size
@@ -1134,8 +1136,11 @@ class MobileGymEnv(BaseMobileEnv):
 
     async def _get_observation(self, *, include_state: bool = True) -> Observation:
         sw = self.stopwatch
-        with sw.phase("screenshot"):
-            screenshot_bytes = await self.page.screenshot(type="jpeg", quality=80)
+        if self.capture_screenshots:
+            with sw.phase("screenshot"):
+                screenshot_bytes = await self.page.screenshot(type="jpeg", quality=80)
+        else:
+            screenshot_bytes = b""
         with sw.phase("route"):
             route = await self._get_route() or {}
         if include_state:

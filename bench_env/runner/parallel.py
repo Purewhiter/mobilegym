@@ -71,6 +71,7 @@ class ParallelRunner(BaseRunner):
             settle=config.settle,
             env_seed=config.env_seed if config.env_seed is not None else config.sample_seed,
             sim_time=factory.resolve_sim_time(config),
+            capture_screenshots=factory.should_capture_screenshots(config),
             verbose=verbose,
         )
 
