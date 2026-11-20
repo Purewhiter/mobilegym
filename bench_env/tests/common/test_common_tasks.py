@@ -608,6 +608,23 @@ class TestUnexpectedChangeFiltering:
 
         assert unexpected == [diffs[1]]
 
+    def test_contact_timestamp_wildcard_matches_indices_and_ids(self):
+        from bench_env.task.base import BaseTask
+
+        path = "os.providers.contacts.contacts"
+        diffs = [
+            {"path": f"{path}[0].updatedAt", "init": 1, "curr": 2},
+            {"path": f"{path}[id=c_wangwu].updatedAt", "init": 1, "curr": 2},
+            {"path": f"{path}[id=c_wangwu].lastContactedAt", "init": None, "curr": 2},
+            {"path": f"{path}[id=c_wangwu].displayName", "init": "王五", "curr": "其他姓名"},
+            {"path": f"{path}[id=c_wangwu].phones[id=p1].number", "init": "1234", "curr": "5678"},
+            {"path": f"{path}[id=c_new]", "init": None, "curr": {"id": "c_new", "updatedAt": 2}},
+        ]
+
+        unexpected = StateComparator.filter_unexpected_changes(diffs, list(BaseTask.always_ignore))
+
+        assert unexpected == diffs[3:]
+
     def test_array_element_addition_is_covered_by_precise_child_fields(self):
         diffs = [
             {

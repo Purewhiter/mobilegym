@@ -395,3 +395,48 @@ class TestTaskJudgeMatrixOffline:
         task, inp = builder()
         result = task.evaluate(inp)
         assert not result.success, f"{task_name} negative unexpectedly passed"
+
+    @pytest.mark.parametrize(("answer", "passed"), [("共有19笔转账。", True), ("共有25笔转账。", False)])
+    def test_search_transfer_records_counts_only_transfers(self, answer, passed):
+        task = _tasks_module.SearchTransferRecords()
+        inp = _make_task_input(copy.deepcopy(BASE_STATE), copy.deepcopy(BASE_STATE), answer=answer)
+
+        assert task.get_expected_response(inp) == [19]
+        assert task.evaluate(inp).passed is passed
+
+    def test_search_transfer_records_counts_visible_initial_bills(self):
+        task = _tasks_module.SearchTransferRecords()
+        initial = copy.deepcopy(BASE_STATE)
+        transfer = next(record for record in initial["transferRecords"] if record["id"] == "tr_today_2")
+        initial["transferRecords"].extend([
+            {**transfer, "id": "new-visible-transfer"},
+            {**transfer, "id": "future-transfer", "timestamp": TEST_OS_STATE["time"]["timestamp"] + 1},
+        ])
+        inp = _make_task_input(initial, copy.deepcopy(initial), answer="账单里有20笔转账。")
+
+        assert task.get_expected_response(inp) == [20]
+        assert task.evaluate(inp).passed
+
+    def test_find_largest_transfer_partner_uses_payee_full_name(self):
+        task = _tasks_module.FindLargestTransferPartner()
+        inp_half = _make_task_input(
+            copy.deepcopy(BASE_STATE),
+            copy.deepcopy(BASE_STATE),
+            answer="星云科技(北京)有限公司",
+        )
+        assert task.get_answer(inp_half) == "星云科技(北京)有限公司"
+        assert task.evaluate(inp_half).success
+
+        inp_full = _make_task_input(
+            copy.deepcopy(BASE_STATE),
+            copy.deepcopy(BASE_STATE),
+            answer="星云科技（北京）有限公司",
+        )
+        assert task.evaluate(inp_full).success
+
+        inp_item_title = _make_task_input(
+            copy.deepcopy(BASE_STATE),
+            copy.deepcopy(BASE_STATE),
+            answer="工资-2月薪资",
+        )
+        assert not task.evaluate(inp_item_title).success

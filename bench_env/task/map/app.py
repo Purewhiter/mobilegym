@@ -8,6 +8,7 @@ import json
 import math
 import random
 import re
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -20,6 +21,13 @@ from bench_env.task.utils import (
     strip_postal_suffix,
 )
 
+# Search results for restaurant brands can include separate dessert or delivery outlets.
+RESTAURANT_BRAND_EXCLUDES: dict[str, tuple[str, ...]] = {
+    "麦当劳": ("甜品站",),
+    "肯德基": ("甜品站", "宅急送"),
+    "必胜客": ("宅急送",),
+}
+
 CATEGORY_PARAM = {
     "type": "enum",
     "values": {
@@ -29,9 +37,7 @@ CATEGORY_PARAM = {
         "加油站": "加油站",
         "超市": "超市",
         "酒店": "酒店",
-        "麦当劳": "麦当劳",
-        "肯德基": "肯德基",
-        "必胜客": "必胜客",
+        **{brand: brand for brand in RESTAURANT_BRAND_EXCLUDES},
     },
     "default": "咖啡馆",
     "description": "分类名称",
@@ -70,16 +76,6 @@ RESTAURANT_PARAM = {
     },
     "default": "沸腾鱼乡西直门分店",
     "description": "餐馆名称",
-}
-
-# 注册表：搜索词 → 要从结果 name 中剔除的关键词。
-# places.json.search_index 的品牌词（肯德基/麦当劳等）会命中副品牌 POI（甜品站、宅急送、Select 等）。
-# Map App UI 保留这些结果是合理的（用户搜品牌看到副品牌符合直觉），但判题语义下
-# 「评分最高的肯德基」默认应指主营门店。geo_search 在未显式指定 excludes 时查此表。
-SEARCH_EXCLUDES: dict[str, tuple[str, ...]] = {
-    "肯德基": ("甜品站", "宅急送", "Select"),
-    "麦当劳": ("甜品站",),
-    "必胜客": ("宅急送",),
 }
 
 # Sentinel：区分"不传 excludes"（查注册表）与"传 None"（显式关闭过滤）。
@@ -166,6 +162,29 @@ _DISTANCE_TOKEN_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(公里|km|米|m|mi|mile)", 
 
 def _normalize_answer_text(text: Any) -> str:
     return _ANSWER_NORMALIZE_RE.sub("", str(text))
+
+
+def _format_route_step_distance(meters: float | None) -> str:
+    """Mirror the Map route UI's 10 m / 0.1 km display rules."""
+    if meters is None or not math.isfinite(meters) or meters <= 0:
+        return ""
+    if meters < 1000:
+        meters = max(10, math.floor(meters / 10 + 0.5) * 10)
+        if meters < 1000:
+            return f"{meters} 米"
+    kilometers = Decimal.from_float(meters / 1000).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return f"{kilometers} 公里"
+
+
+def _normalize_route_step_text(text: str) -> str:
+    # Convert equivalent units before removing punctuation, including decimal points.
+    def as_meters(match: re.Match[str]) -> str:
+        meters = parse_distance_to_meters(match[0])
+        return f"{meters:.15g}".replace(".", "点") + "米"
+
+    normalized = _normalize_answer_text(_DISTANCE_TOKEN_RE.sub(as_meters, text))
+    normalized = re.sub(r"向([左右])(?=(?:急)?转)", r"\1", normalized)
+    return normalized.replace("沿着", "从").replace("沿", "从").replace("驶入", "进入")
 
 
 def _extract_distance_candidates(text: Any) -> list[float]:
@@ -317,7 +336,7 @@ class Map(BaseApp):
         默认使用模拟器配置的北京海淀位置。
 
         *excludes* — 名字含任一关键词的 POI 会被剔除：
-        * 默认（不传）：查 :data:`SEARCH_EXCLUDES` 注册表
+        * 默认（不传）：查 :data:`RESTAURANT_BRAND_EXCLUDES` 注册表
         * ``None``：不过滤，返回原始结果
         * ``tuple[str, ...]`` 等 iterable：使用指定关键词（不支持裸字符串，
           会被视为字符序列，请用 ``("甜品站",)`` 而非 ``"甜品站"``）
@@ -348,7 +367,7 @@ class Map(BaseApp):
                     )
             results.append(result)
         if excludes is _USE_REGISTERED_EXCLUDES:
-            excludes = SEARCH_EXCLUDES.get(query)
+            excludes = RESTAURANT_BRAND_EXCLUDES.get(query)
         if isinstance(excludes, str):
             raise TypeError(
                 "excludes must be None or an iterable of strings, not a bare str; "
@@ -956,28 +975,36 @@ class Map(BaseApp):
     @staticmethod
     def check_geo_steps(
         answer: Any,
-        expected_steps: list[str],
+        expected_steps: list[dict[str, Any]],
         *,
         field: str = "route_steps",
         max_steps: int = 5,
     ) -> dict[str, Any]:
-        required = expected_steps[:max_steps]
+        steps = [
+            (step["instruction"], _format_route_step_distance(step["distance_meters"]))
+            for step in expected_steps[:max_steps]
+        ]
         actual_text = str(answer or "")
-        actual_norm = _normalize_answer_text(actual_text)
+        actual_norm = _normalize_route_step_text(actual_text)
         cursor = 0
         matched = 0
-        for step_text in required:
-            step_norm = _normalize_answer_text(step_text)
-            pos = actual_norm.find(step_norm, cursor)
-            if pos < 0:
+        for instruction, distance in steps:
+            parts = re.split(r"[，,]", instruction, maxsplit=1)
+            first = re.escape(_normalize_route_step_text(parts[0]))
+            last = re.escape(_normalize_route_step_text(parts[-1])) if len(parts) > 1 else ""
+            distance_text = re.escape(_normalize_route_step_text(distance))
+            # The same step can state its distance before or after the destination road.
+            pattern = rf"{first}(?:{last}(?:行驶)?{distance_text}|{distance_text}{last})"
+            match = re.compile(pattern).search(actual_norm, cursor)
+            if match is None:
                 break
             matched += 1
-            cursor = pos + len(step_norm)
+            cursor = match.end()
         return {
             "field": field,
-            "expected": required,
+            "expected": [f"{instruction} {distance}".strip() for instruction, distance in steps],
             "actual": actual_text,
-            "passed": bool(actual_text.strip()) and matched == len(required),
+            "passed": bool(steps) and matched == len(steps),
         }
 
     # ------------------------------------------------------------------
@@ -1095,9 +1122,11 @@ class Map(BaseApp):
         mode: str,
         destination_hint: str,
         origin_hint: str | None = None,
+        destination_location: tuple[float, float] | None = None,
         field: str | None = None,
     ) -> dict[str, Any]:
-        actual = self._route_summary()
+        summary = self._route_summary()
+        actual = {key: summary[key] for key in ("mode", "origin", "destination")}
         passed = (
             actual["mode"] == mode
             and self._route_name_matches(destination_hint, actual["destination"])
@@ -1109,15 +1138,20 @@ class Map(BaseApp):
         expected: dict[str, Any] = {"mode": mode, "destination~": destination_hint}
         if origin_hint is not None:
             expected["origin~"] = origin_hint
+        if destination_location is not None:
+            route = self.active_route
+            destination = route.get("destination") if isinstance(route, dict) else None
+            lat = destination.get("lat") if isinstance(destination, dict) else None
+            lng = destination.get("lng") if isinstance(destination, dict) else None
+            actual_location = (lat, lng) if isinstance(lat, (int, float)) and isinstance(lng, (int, float)) else None
+            passed = passed and actual_location is not None and _haversine_meters(*destination_location, *actual_location) <= 1
+            expected["destination_location"] = destination_location
+            actual["destination_location"] = actual_location
         default_field = "route_generated" if origin_hint is not None else "route"
         return {
             "field": field or default_field,
             "expected": expected,
-            "actual": {
-                "mode": actual["mode"],
-                "origin": actual["origin"],
-                "destination": actual["destination"],
-            },
+            "actual": actual,
             "passed": passed,
         }
 
@@ -1314,18 +1348,3 @@ class Map(BaseApp):
                 "无法计算油费，请检查离线路线数据"
             )
         return next((c for c in check_sets if c["passed"]), check_sets[0])
-
-    @staticmethod
-    def route_step_texts_from_api_route(route: dict[str, Any]) -> list[str]:
-        """将归一化路线的 steps 转为与 route_step_texts 可比的拼接串列表。"""
-        steps = route.get("steps") or []
-        out: list[str] = []
-        for s in steps:
-            if not isinstance(s, dict):
-                continue
-            ins = str(s.get("instruction") or "").strip()
-            dist = str(s.get("distance") or "").strip()
-            merged = f"{ins}{dist}".strip()
-            if merged:
-                out.append(merged)
-        return out

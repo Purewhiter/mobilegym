@@ -13,6 +13,9 @@ if TYPE_CHECKING:
     from bench_env.task.judge import JudgeInput
 
 
+CONTACTS_SEARCH_CHANGES = ["contacts.searchHistory"]
+
+
 def contacts_from_input(input: "JudgeInput") -> "Contacts":
     provider = (input.os.get("providers") or {}).get("contacts") or {}
     return Contacts(provider)

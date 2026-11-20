@@ -423,8 +423,9 @@ class RedbookDmThenWechatReport(BaseTask):
             rb.check_chat_sent_to(self.p.username, self.p.message, field="redbook_dm"),
             wechat.check_new_sent_any_of(
                 self.p.contact,
-                ["已经联系", "已联系", "联系过", "已经私信", "已私信"],
+                ["联系", "私信", "发了消息", "发过消息", "发消息", "打过招呼"],
                 self.p.username,
+                excludes=("没联系", "未联系", "还没联系", "还未联系", "尚未联系", "没私信", "未私信", "还没私信"),
                 field="wechat_report",
             ),
         ]

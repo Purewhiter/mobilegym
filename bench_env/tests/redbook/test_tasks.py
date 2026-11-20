@@ -936,6 +936,7 @@ def _collect_feed_dm_positive_case():
     author = rb.note_author(note)
     _collect_note(curr, note["id"])
     _append_chat_message(curr, author["id"], task.p.message)
+    curr["searchHistory"] = [task.p.keyword, *curr["searchHistory"]]
     return task, _make_task_input(init, curr)
 
 
@@ -957,6 +958,7 @@ def _publish_share_positive_case():
     curr["publishDraft"]["title"] = task.p.title
     target_user_id = Redbook(curr).require_user_by_name(task.p.username)["id"]
     _append_chat_message(curr, target_user_id, task.p.title)
+    curr["searchHistory"] = [task.p.username, *curr["searchHistory"]]
     return task, _make_task_input(copy.deepcopy(BASE_STATE), curr)
 
 

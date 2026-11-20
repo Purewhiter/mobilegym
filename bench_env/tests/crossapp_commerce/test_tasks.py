@@ -301,6 +301,50 @@ def test_alipay_largest_expense_to_moments_positive():
     assert all(item["passed"] for item in checks)
 
 
+@pytest.mark.parametrize(
+    ("content", "target_passed", "amount_passed"),
+    [
+        ("我通过支付宝向正中（刘沐辰）转账2500.00元，提醒自己控制开支。", True, True),
+        ("转给刘沐辰 ¥2,500，下个月控制开支。", True, True),
+        ("向星云科技（北京）有限公司转账2500元。", False, True),
+        ("最大一笔转账花了2500元。", False, True),
+        ("向正中转账2400元。", True, False),
+    ],
+)
+def test_alipay_largest_expense_to_notes_checks_party_and_amount(content, target_passed, amount_passed):
+    task = _tasks_module.AlipayLargestExpenseToNotes()
+    curr_apps = _apps_state()
+    _add_note(curr_apps["notes"], "支付宝最大单笔支出", content=content)
+
+    result = task.evaluate(_make_input(_apps_state(), curr_apps))
+
+    assert result.judge_error is None
+    checks = {item["field"]: item["passed"] for item in result.issues}
+    assert checks["largest_expense_target"] is target_passed
+    assert checks["largest_expense_amount"] is amount_passed
+    assert result.passed is (target_passed and amount_passed)
+
+
+def test_alipay_largest_expense_to_moments_accepts_amount_or_target():
+    task = _tasks_module.AlipayLargestExpenseToMoments()
+    init_apps = _apps_state()
+
+    curr_amount_only = _apps_state()
+    _append_wechat_moment(
+        curr_amount_only["wechat"],
+        "刚翻支付宝账单，最大的一笔是1月15日的转账，整整2500元！今天看到账单又心疼了一遍。",
+    )
+    assert task.evaluate(_make_input(init_apps, curr_amount_only)).success
+
+    curr_target_only = _apps_state()
+    _append_wechat_moment(curr_target_only["wechat"], "给正中转的那笔真是最大的一笔开销了")
+    assert task.evaluate(_make_input(init_apps, curr_target_only)).success
+
+    curr_unrelated = _apps_state()
+    _append_wechat_moment(curr_unrelated["wechat"], "今天花50元喝了个奶茶")
+    assert not task.evaluate(_make_input(init_apps, curr_unrelated)).success
+
+
 def test_full_shopping_decision_flow_positive():
     task = _tasks_module.FullShoppingDecisionFlow(query="耳机", contact="陈静")
     init_apps = _apps_state()

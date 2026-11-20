@@ -36,6 +36,7 @@ from bench_env.task.map.app import (
     MAP_SEARCH_CHANGES,
     PLACE_PARAM,
     RADIUS_PARAM,
+    RESTAURANT_BRAND_EXCLUDES,
     Map,
 )
 from bench_env.task.utils import check_alternatives
@@ -207,7 +208,7 @@ class CheckRouteSuccess(BaseTask):
         triples = Map.resolve_route_pairs(oh, dh, "DRIVING")
         return check_alternatives(
             [m.check_route(mode="DRIVING", origin_hint=oh, destination_hint=dh, field="route_generated") for _ in triples],
-            [Map.check_geo_steps(input.answer, Map.route_step_texts_from_api_route(route), max_steps=3) for _, _, route in triples],
+            [Map.check_geo_steps(input.answer, route["steps"], max_steps=3) for _, _, route in triples],
         )
 
 
@@ -323,8 +324,8 @@ class DarkModeSettings(CriteriaTask):
 
 class FindNearestWithRating(AnswerTask):
     templates = [
-        "最近的{category}叫什么、评分多少",
-        "帮我看一下最近的{category}名字和评分",
+        "最近的有评分的{category}叫什么、评分多少",
+        "帮我看一下离我最近的那家有评分的{category}，告诉我名字和评分",
     ]
     apps = ["map"]
     scope = "S1"
@@ -412,12 +413,13 @@ class FindNearestAndRoute(BaseTask):
         if not sc["passed"]:
             return [sc, {"field": "route_to_nearest", "passed": False, "expected": "驾车路线", "actual": "前置搜索未完成"}]
         results = Map.geo_search(self.p.category, limit=0)
-        nearest_name = str(Map.nearest_from_results(results)["name"])
+        nearest = Map.nearest_from_results(results)
         return [
             sc,
             m.check_route(
                 mode="DRIVING",
-                destination_hint=nearest_name,
+                destination_hint=str(nearest["name"]),
+                destination_location=(float(nearest["lat"]), float(nearest["lng"])),
                 field="route_to_nearest",
             ),
         ]
@@ -486,6 +488,14 @@ class NearestInRadiusRatingRank(AnswerTask):
     }
     expected_changes = MAP_SEARCH_CHANGES
     answer_fields = [{"type": "number", "label": "评分排名"}]
+
+    @property
+    def description(self) -> str:
+        description = super().description
+        category = self.p.category
+        if category in RESTAURANT_BRAND_EXCLUDES and self._instruction_override is None and not self.task_name:
+            return f"我要吃{category}。{description}"
+        return description
 
     async def _post_sample(self, env: Any) -> None:
         Map.require_rated_in_radius(self.p.category, self.p.radius, min_results=2)

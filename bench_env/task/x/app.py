@@ -9,6 +9,7 @@ through `DeviceView`; this file never merges catalog and state itself.
 from __future__ import annotations
 
 import random
+from collections import defaultdict
 from functools import cached_property
 from typing import Any
 
@@ -16,11 +17,15 @@ from bench_env.env.device_view import DeviceView
 from bench_env.task.base import BaseApp
 
 
-def _preview_text(text: Any, *, limit: int = 40) -> str:
+def _preview_text(text: Any, *, limit: int = 40, include_ellipsis: bool = True) -> str:
     plain = str(text or "").strip().replace("\n", " ")
     if len(plain) <= limit:
         return plain
-    return plain[: limit - 3] + "..."
+    return plain[: limit - 3] + ("..." if include_ellipsis else "")
+
+
+def _normalize_post_reference_text(text: str) -> str:
+    return " ".join(text.split()).casefold()
 
 
 def _pick_keyword(text: Any) -> str:
@@ -525,18 +530,22 @@ class X(BaseApp):
         # positions for their author are eligible — guarantees the post is visible
         # near the top of the author's profile page without heavy scrolling.
         author_rank: dict[str, int] = {}
+        contents_by_author: dict[str, list[tuple[str, str]]] = defaultdict(list)
         eligible: list[dict[str, Any]] = []
         for post in posts:
             pid = post.get("id")
             if not pid:
                 continue
-            if not str(post.get("content") or "").strip():
+            content = str(post.get("content") or "").strip()
+            if not content:
                 continue
+            author_id = str(post.get("authorId") or "")
+            # Even an ineligible post can make the visible clue ambiguous.
+            contents_by_author[author_id].append((str(pid), _normalize_post_reference_text(content)))
             if post.get("threadId"):
                 continue
             if pid in already_retweeted:
                 continue
-            author_id = str(post.get("authorId") or "")
             rank = author_rank.get(author_id, 0) + 1
             author_rank[author_id] = rank
             if rank <= profile_rank_limit:
@@ -547,13 +556,19 @@ class X(BaseApp):
 
         rng.shuffle(eligible)
         for post in eligible:
-            author_handle = app.get_user_handle(str(post.get("authorId")))
+            post_id = str(post["id"])
+            author_id = str(post.get("authorId") or "")
+            excerpt = _normalize_post_reference_text(_preview_text(post["content"], include_ellipsis=False))
+            matches = (pid for pid, content in contents_by_author[author_id] if excerpt in content)
+            if next(matches, None) != post_id or next(matches, None) is not None:
+                continue
+            author_handle = app.get_user_handle(author_id)
             if author_handle == "@unknown":
                 continue
             return {
-                "post_id": str(post.get("id")),
+                "post_id": post_id,
                 "author_handle": author_handle,
-                "post_preview": _preview_text(post.get("content")),
+                "post_preview": _preview_text(post["content"]),
             }
 
         raise RuntimeError("未找到可采样的 X 推文目标")

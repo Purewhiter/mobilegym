@@ -685,8 +685,7 @@ class CollectFeedNoteAndDMAuthor(BaseTask):
         return [
             "user.collectedNotes",
             "chats",
-            
-            "history",
+            *SEARCH_VIEW_CHANGES,
         ]
 
 
@@ -742,7 +741,7 @@ class PublishAndShareToFollowing(BaseTask):
             "user.publishedNoteIds",
             "publishDraft",
             "chats",
-            "history",
+            *SEARCH_VIEW_CHANGES,
         ]
 
 

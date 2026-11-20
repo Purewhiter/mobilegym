@@ -432,6 +432,21 @@ class TestCalendarAccessor:
         assert reminded.check_event_reminder("测试提醒", 30)["passed"] is True
         assert reminded.check_event_alarm("测试提醒", True)["passed"] is True
 
+        multi_state = copy.deepcopy(_add_event(BASE_STATE, title="面试", date_value="2026-03-21", start="18:30", end="20:00", reminder=0, alarm=True))
+        multi_state["events"][0]["additionalReminderMinutesBefore"] = [30]
+        multi_cal = Calendar(multi_state, init=copy.deepcopy(BASE_STATE))
+        target_start = Calendar.timestamp("2026-03-21", "18:30")
+        assert multi_cal.check_event_reminder("面试", 30)["passed"] is True
+        assert multi_cal.check_event_reminder("面试", 15)["passed"] is False
+        assert multi_cal.check_event_start_reminder_alarm("面试", target_start, reminder_minutes_before=30)["passed"] is True
+        assert multi_cal.check_event_start_reminder_alarm("面试", target_start, reminder_minutes_before=15)["passed"] is False
+
+        disabled_state = copy.deepcopy(_add_event(BASE_STATE, title="无提醒", date_value="2026-03-21", start="18:30", end="20:00", reminder=None, alarm=True))
+        disabled_cal = Calendar(disabled_state, init=copy.deepcopy(BASE_STATE))
+        assert disabled_cal.check_event_reminder("无提醒", None)["passed"] is True
+        assert disabled_cal.check_event_reminder("无提醒", 30)["passed"] is False
+        assert disabled_cal.check_event_start_reminder_alarm("无提醒", target_start, reminder_minutes_before=30)["passed"] is False
+
 
 OFFLINE_JUDGE_POSITIVE_CASES = [
     ("ToggleShowWeekNumber", lambda: _positive_criteria_case(_tasks_module.ToggleShowWeekNumber(toggle=True))),
@@ -538,7 +553,7 @@ OFFLINE_JUDGE_POSITIVE_CASES = [
             _make_task_input(
                 copy.deepcopy(SEEDED_STATE),
                 _move_event(SEEDED_STATE, "团队周会", "2026-03-25", "10:30"),
-                answer="改好了，结束时间是3月25日11:30",
+                answer="上午11点30分",
             ),
         ),
     ),
@@ -671,7 +686,19 @@ OFFLINE_JUDGE_NEGATIVE_CASES = [
             _make_task_input(
                 copy.deepcopy(SEEDED_STATE),
                 _move_event(SEEDED_STATE, "团队周会", "2026-03-25", "10:30"),
-                answer="改到3月26日11:30了",
+                answer="12:30",
+            ),
+        ),
+    ),
+    (
+        "EditAndReportNewTime__duplicate_event_not_removed",
+        lambda: (
+            _tasks_module.EditAndReportNewTime(title="团队周会", new_date="2026-03-25", new_time="10:30"),
+            _make_task_input(
+                copy.deepcopy(SEEDED_STATE),
+                _add_event(_move_event(SEEDED_STATE, "团队周会", "2026-03-25", "10:30"),
+                           title="团队周会", date_value="2026-03-24", start="09:00", end="10:00"),
+                answer="11:30",
             ),
         ),
     ),

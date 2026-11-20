@@ -605,6 +605,24 @@ class Alipay(BaseApp):
                 labels.append(text)
         return labels
 
+    @classmethod
+    def transaction_target_aliases(cls, record: dict[str, Any]) -> list[str]:
+        """Extract counterparty/target aliases including stripped transfer prefixes and full/given names."""
+        aliases = list(cls.transaction_labels(record))
+        full_name = str(record.get("payeeFullName") or "").strip()
+        if full_name and full_name not in aliases:
+            aliases.append(full_name)
+        for label in list(aliases):
+            core = re.sub(r"^(?:转账|红包|退款|生活缴费|火车票机票|美团外卖)-", "", label).strip()
+            if core and core not in aliases:
+                aliases.append(core)
+            match = re.match(r"^([^()（）]+)[(（]([^()（）]+)[)）]$", core)
+            if match:
+                for part in (match.group(1).strip(), match.group(2).strip()):
+                    if part and part not in aliases:
+                        aliases.append(part)
+        return aliases
+
     def largest_expense(self) -> dict[str, Any]:
         """返回历史单笔最大支出记录。"""
         expenses = [tx for tx in self.transactions if float(tx["delta"]) < 0]
@@ -785,6 +803,28 @@ class Alipay(BaseApp):
         return {"month": month, "name": name}
 
     # -- Bill Search ---------------------------------------------------------
+
+    @staticmethod
+    def transaction_partner_name(record: dict[str, Any]) -> str:
+        """Return the real counterparty/entity name shown on the bill detail page."""
+        full_name = str(record.get("payeeFullName") or "").strip()
+        if full_name:
+            return full_name
+        return str(record["counterpartyName"]).strip()
+
+    def largest_transaction_partner(self) -> str:
+        """Return the counterparty with the highest cumulative transaction amount."""
+        if not self.transactions:
+            raise ValueError("No transactions in Alipay state")
+        totals: dict[str, float] = {}
+        for t in self.transactions:
+            name = self.transaction_partner_name(t)
+            totals[name] = totals.get(name, 0.0) + abs(float(t["delta"]))
+        return max(totals, key=lambda name: totals[name])
+
+    @staticmethod
+    def normalize_partner_text(text: str) -> str:
+        return text.replace("（", "(").replace("）", ")")
 
     def count_bill_search_results(self, keyword: str) -> int:
         """Count records matching *keyword* (mirrors UI ``recordMatchesBillFilters``)."""

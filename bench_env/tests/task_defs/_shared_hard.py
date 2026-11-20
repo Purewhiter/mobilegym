@@ -1414,10 +1414,11 @@ def _count_open_work_orders_context():
 def _count_open_work_orders_positive_case():
     task, init_apps, curr_apps = _count_open_work_orders_context()
     ids = "、".join(task.target_work_order_ids)
+    # IMG_8041–IMG_8044 contain 4, 4, 4, and 1 photographed work orders.
     _append_wechat_outgoing(
         curr_apps["wechat"],
         "陈静",
-        f"还需要继续跟进的工单共 {task.target_count} 个：{ids}。拍过照的一共 {task.photographed_count} 个。",
+        f"还需要继续跟进的工单共 {task.target_count} 个：{ids}。拍过照的一共 13 个。",
     )
     return task, _make_input(init_apps, curr_apps)
 
@@ -1464,7 +1465,7 @@ def _count_open_work_orders_negative_wrong_photo_count_case():
     _append_wechat_outgoing(
         curr_apps["wechat"],
         "陈静",
-        f"还需要继续跟进的工单共 {task.target_count} 个：{ids}。拍过照的一共 1 个。",
+        f"还需要继续跟进的工单共 {task.target_count} 个：{ids}。拍过照的一共 12 个。",
     )
     return task, _make_input(init_apps, curr_apps)
 

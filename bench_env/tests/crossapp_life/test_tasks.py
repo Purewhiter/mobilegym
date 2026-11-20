@@ -448,6 +448,33 @@ def _weather_filter_non_rainy_days_negative():
     dates = weather.non_rainy_dates(task.p.city, 1, 5)
     _add_note(curr_notes, "适合出行的日子", content="\n".join(dates[:-1]))
     return task, _make_input(_apps_state(), _apps_state(notes=curr_notes))
+
+
+@pytest.mark.parametrize("extra_date", [None, "后天", "iso"])
+def test_weather_filter_non_rainy_days_rejects_extra_rainy_dates(extra_date):
+    task = _tasks_module.WeatherFilterNonRainyDays(city="北京")
+    weather = copy.deepcopy(WEATHER_BASE_STATE)
+    days = weather["bundlesByCityId"]["beijing"]["bundle"]["daily"]
+    days[2].update(textDay="晴", textNight="小雨")
+    days[3].update(textDay="晴", textNight="晴")
+    rainy_date = days[2]["fxDate"]
+    dates = ["明天", "大后天", days[4]["fxDate"], days[5]["fxDate"]]
+    if extra_date is not None:
+        dates.append(rainy_date if extra_date == "iso" else extra_date)
+    notes = copy.deepcopy(NOTES_BASE_STATE)
+    _add_note(notes, "适合出行的日子", content="\n".join(dates))
+    judge_input = _make_input(_apps_state(weather=weather), _apps_state(weather=weather, notes=notes))
+
+    result = task.evaluate(judge_input)
+
+    assert result.judge_error is None
+    assert result.success is (extra_date is None)
+    check = result.issues[0]
+    assert check["field"] == "non_rainy_dates_note"
+    assert check["actual"]["missing_dates"] == []
+    assert check["actual"]["unexpected_dates"] == ([rainy_date] if extra_date else [])
+
+
 def _weather_rain_branch_notify_positive():
     task = _tasks_module.WeatherRainBranchNotify(city="广州", contact="陈静")
     curr_wechat = copy.deepcopy(WECHAT_BASE_STATE)
@@ -1008,12 +1035,16 @@ def _trip_closed_loop_notify_positive():
     assert train is not None
     depart_hour, depart_minute = map(int, str(train["departTime"]).split(":"))
     alarm_dt = datetime.datetime(2000, 1, 1, depart_hour, depart_minute) - datetime.timedelta(hours=1)
-    curr_calendar = _add_event(copy.deepcopy(CALENDAR_BASE_STATE), title="出行", date_value=task.p.date)
+    curr_calendar = _add_event(
+        CALENDAR_BASE_STATE, title="出行", date_value=task.p.date,
+        start=str(train["departTime"]), end=str(train["arriveTime"]),
+    )
     curr_clock = _with_new_alarm(
         copy.deepcopy(CLOCK_BASE_STATE),
         alarm_id="trip_alarm",
         hour=alarm_dt.hour,
         minute=alarm_dt.minute,
+        enabled=True,
     )
     curr_wechat = copy.deepcopy(WECHAT_BASE_STATE)
     _append_wechat_outgoing(curr_wechat, task.p.contact, f"{train['trainNo']}，{train['departTime']}发车")
@@ -1032,6 +1063,24 @@ def _trip_closed_loop_notify_negative():
         contact="陈静",
     )
     return task, _make_input(_apps_state(), _apps_state())
+
+
+@pytest.mark.parametrize("alarm_source", ["calendar", "disabled_clock"])
+def test_trip_closed_loop_requires_an_enabled_phone_alarm(alarm_source):
+    task, judge_input = _trip_closed_loop_notify_positive()
+    alarms = judge_input.apps["clock"]["alarms"]
+    alarm = next(item for item in alarms if item["id"] == "trip_alarm")
+    if alarm_source == "calendar":
+        alarms.remove(alarm)
+        event = next(item for item in judge_input.apps["calendar"]["events"] if item["title"] == "出行")
+        event.update(reminderMinutesBefore=60, alarmEnabled=True)
+    else:
+        alarm["enabled"] = False
+
+    result = task.evaluate(judge_input)
+
+    assert result.judge_error is None
+    assert [check["field"] for check in result.issues if not check["passed"]] == ["alarm"]
 
 
 def _full_trip_plan_weather_driven_positive():
@@ -1056,6 +1105,7 @@ def _full_trip_plan_weather_driven_positive():
         alarm_id="full_trip_alarm",
         hour=alarm_dt.hour,
         minute=alarm_dt.minute,
+        enabled=True,
     )
     return task, _make_input(_apps_state(), _apps_state(railway12306=curr_rail, clock=curr_clock))
 
@@ -1063,6 +1113,19 @@ def _full_trip_plan_weather_driven_positive():
 def _full_trip_plan_weather_driven_negative():
     task = _tasks_module.FullTripPlanWeatherDriven(city="上海", from_station="北京")
     return task, _make_input(_apps_state(), _apps_state())
+
+
+def test_full_trip_plan_weather_driven_rejects_disabled_alarm():
+    task, judge_input = _full_trip_plan_weather_driven_positive()
+    alarm = next(item for item in judge_input.apps["clock"]["alarms"] if item["id"] == "full_trip_alarm")
+    alarm["enabled"] = False
+
+    result = task.evaluate(judge_input)
+
+    assert result.judge_error is None
+    failed = [check for check in result.issues if not check["passed"]]
+    assert [check["field"] for check in failed] == ["alarm"]
+    assert failed[0]["actual"]["enabled"] is False
 
 
 def _weekend_trip_full_plan_positive():

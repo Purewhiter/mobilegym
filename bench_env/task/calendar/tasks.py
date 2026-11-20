@@ -33,7 +33,7 @@ import re
 from typing import Any
 
 from bench_env.task.base import BaseTask
-from bench_env.task.common_tasks import AnswerTask, CriteriaTask, build_answer_checks
+from bench_env.task.common_tasks import AnswerTask, CriteriaTask, build_answer_checks, match_time
 from bench_env.task.judge import JudgeInput
 from bench_env.task.utils import default_tomorrow, sim_today
 from bench_env.task.calendar.app import (
@@ -807,7 +807,7 @@ class EditAndReportNewTime(BaseTask):
 
     async def _prepare(self, env):
         state = await env.get_state()
-        today = sim_today(state.get("os", {}))
+        today = sim_today(state["os"])
         patch = Calendar.prepare_state_with_seed_events(today)
         await env.set_state({"apps": {"calendar": patch}}, deep=True, reload=False)
 
@@ -819,17 +819,16 @@ class EditAndReportNewTime(BaseTask):
         duration = int(original["endTs"]) - int(original["startTs"])
         expected_start = Calendar.timestamp(self.p.new_date, self.p.new_time)
         expected_end = expected_start + duration
-        checks = [calendar.check_event_time(self.p.title, expected_start, expected_end)]
-        end_dt = datetime.datetime.fromtimestamp(expected_end / 1000.0)
-        end_date_str = end_dt.date().isoformat()
         end_time_str = Calendar.hhmm(expected_end)
-        checks.extend(
-            build_answer_checks(
-                {
-                    "date": Calendar.date_answer_pattern(end_date_str, input.os_init),
-                    "time": end_time_str,
-                },
-                input.answer,
-            )
-        )
-        return checks
+        answer_text = str(input.answer or "")
+        return [
+            calendar.check_event_time(
+                self.p.title, expected_start, expected_end, require_unique=True,
+            ),
+            {
+                "field": "answer.time",
+                "expected": end_time_str,
+                "actual": input.answer,
+                "passed": match_time(end_time_str, answer_text),
+            },
+        ]

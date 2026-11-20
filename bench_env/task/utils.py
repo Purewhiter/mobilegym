@@ -434,6 +434,30 @@ def date_match_labels(
     return labels
 
 
+_DATE_MENTION = re.compile(
+    r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)"
+    r"|(?<!\d)(?:(?:\d{4}年)?\d{1,2}月)?\d{1,2}[日号]"
+    r"|(?:上|下|这|本)?(?:周|星期)[一二三四五六日天]"
+    r"|大后天|后天|明天|今天"
+)
+
+
+def dates_mentioned(text: str, dates: list[str], os_state: dict) -> set[str]:
+    """Match complete mentions against dates in a window shorter than a week."""
+    mentions = {
+        re.sub(r"(?<!\d)0(?=\d[月日号])", "", match.group())
+        .replace("星期", "周").replace("本周", "这周").replace("周天", "周日")
+        for match in _DATE_MENTION.finditer(text)
+    }
+    matched: set[str] = set()
+    for date in dates:
+        labels = date_match_labels(date, os_state)
+        labels += [f"{date[:4]}年{label}" for label in labels if "月" in label]
+        if mentions.intersection(labels):
+            matched.add(date)
+    return matched
+
+
 def format_fixed(value: float, decimal_places: int) -> str:
     """统一自 crossapp3/tasks.py。"""
     decimal_places = max(0, min(10, int(decimal_places)))

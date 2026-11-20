@@ -541,6 +541,23 @@ class TestTaskDefinitions:
 
 
 class TestWeatherAccessor:
+    def test_night_window_includes_four_and_excludes_adjacent_nights(self):
+        state = copy.deepcopy(BASE_STATE)
+        tomorrow = BASE_DATE + datetime.timedelta(days=1)
+        state["bundlesByCityId"]["guangzhou"]["bundle"]["hourly"] = [
+            {"fxTime": f"{BASE_DATE}T03:00+08:00", "temp": "-20"},
+            {"fxTime": f"{BASE_DATE}T23:00+08:00", "temp": "9"},
+            {"fxTime": f"{BASE_DATE}T20:00Z", "temp": "4"},  # 04:00 local tomorrow
+            {"fxTime": f"{tomorrow}T05:00+08:00", "temp": "-10"},
+            {"fxTime": f"{tomorrow}T18:00+08:00", "temp": "-30"},
+        ]
+        assert Weather(state).night_low_temp("广州", os_state=TEST_OS_STATE) == 4
+
+    def test_unknown_city_does_not_read_selected_city(self):
+        with pytest.raises(ValueError, match="不存在"):
+            Weather(BASE_STATE).pick_city_entry("不存在")
+
+
     @pytest.fixture
     def weather(self) -> Weather:
         return Weather(copy.deepcopy(BASE_STATE))
@@ -721,3 +738,50 @@ class TestTaskJudgeMatrixOffline:
         task, inp = builder()
         result = task.evaluate(inp)
         assert not result.success, f"{task_name} negative unexpectedly passed"
+
+    def test_night_low_temp_respects_device_clock_timezone(self):
+        # 2026-03-20 12:00 UTC-5 (New York) -> night window is 2026-03-20 18:00..23:00 and 2026-03-21 00:00..04:00 at -05:00.
+        now_ms = int(datetime.datetime(2026, 3, 20, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=-5))).timestamp() * 1000)
+        state = copy.deepcopy(BASE_STATE)
+        state["clock"] = {"nowMs": now_ms, "tzOffsetMinutes": -300}
+        state["bundlesByCityId"]["guangzhou"]["bundle"]["hourly"] = [
+            {"fxTime": "2026-03-20T15:00-05:00", "temp": "5"},   # daytime, excluded
+            {"fxTime": "2026-03-20T18:00-05:00", "temp": "18"},
+            {"fxTime": "2026-03-20T22:00-05:00", "temp": "15"},
+            {"fxTime": "2026-03-21T04:00-05:00", "temp": "12"},  # inclusive 04:00 local
+            {"fxTime": "2026-03-21T05:00-05:00", "temp": "2"},   # after 04:00, excluded
+        ]
+        os_state = {"time": {"timestamp": now_ms}}
+        assert Weather(state).night_low_temp("广州", os_state=os_state) == 12.0
+
+    def test_night_window_always_fits_visible_24h_forecast(self):
+        for launch_hour in range(24):
+            label, start_off, end_off = Weather.night_window_for_hour(launch_hour)
+            assert Weather.parse_night_window(label) == (start_off, end_off)
+            assert launch_hour + 1 <= start_off <= end_off <= launch_hour + 23
+            assert end_off - start_off + 1 >= 5
+
+        tz8 = datetime.timezone(datetime.timedelta(hours=8))
+        cases = [
+            (2, "今晚18点到23点", 16.0),
+            (10, "今晚18点到次日4点", 11.0),
+            (20, "今晚21点到次日4点", 11.0),
+            (23, "明天0点到4点", 11.0),
+        ]
+        for launch_hour, expected_window, expected_low in cases:
+            now_dt = datetime.datetime(2026, 3, 20, launch_hour, 27, tzinfo=tz8)
+            now_ms = int(now_dt.timestamp() * 1000)
+            hourly = []
+            for delta in range(24):
+                slot_dt = now_dt.replace(minute=0, second=0, microsecond=0) + datetime.timedelta(hours=delta)
+                # Make 18..20 warm (20), 21..23 cooler (16), 00..04 coldest (11), daytime 05..17 hot (25).
+                h = slot_dt.hour
+                temp = 11 if h <= 4 else 25 if h <= 17 else 20 if h <= 20 else 16
+                hourly.append({"fxTime": slot_dt.isoformat(timespec="minutes"), "temp": str(temp)})
+            state = copy.deepcopy(BASE_STATE)
+            state["clock"] = {"nowMs": now_ms, "tzOffsetMinutes": 480}
+            state["bundlesByCityId"]["guangzhou"]["bundle"]["hourly"] = hourly
+            env_state = {"os": {"time": {"timestamp": now_ms}}, "apps": {"weather": state}}
+            window = Weather.sample_night_window(env_state, rng=None)
+            assert window == expected_window
+            assert Weather(state).night_low_temp("广州", os_state=env_state["os"], window=window) == expected_low

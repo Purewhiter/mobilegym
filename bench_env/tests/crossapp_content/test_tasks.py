@@ -600,6 +600,28 @@ class TestCrossappContentOfflineJudge:
         _publish_note(curr_apps["redbook"], wrong["title"], f"{wrong['artist']} 强烈推荐")
         checks = task.check_goals(_make_input(init_apps, curr_apps))
         assert any(not check["passed"] for check in checks), checks
+
+    def test_redbook_dm_then_wechat_report_accepts_natural_word_order(self):
+        task = _tasks_module.RedbookDmThenWechatReport(
+            username="安静岛",
+            message="你好呀",
+            contact="陈静",
+        )
+        init_apps = _apps_state()
+        rb = Redbook(init_apps["redbook"])
+        user = rb.require_user_by_name("安静岛")
+
+        curr_ok = _apps_state()
+        _append_redbook_chat_message(curr_ok["redbook"], user["id"], "你好呀")
+        _append_wechat_outgoing(curr_ok["wechat"], "陈静", "我已经在小红书上联系安静岛了，刚给他发了私信")
+        checks_ok = task.check_goals(_make_input(init_apps, curr_ok))
+        assert all(c["passed"] for c in checks_ok), checks_ok
+
+        curr_neg = _apps_state()
+        _append_redbook_chat_message(curr_neg["redbook"], user["id"], "你好呀")
+        _append_wechat_outgoing(curr_neg["wechat"], "陈静", "我还没联系安静岛")
+        checks_neg = task.check_goals(_make_input(init_apps, curr_neg))
+        assert any(c["field"] == "wechat_report" and c["passed"] is False for c in checks_neg), checks_neg
     def test_spotify_now_playing_to_wechat_requires_liked_song(self):
         task = _tasks_module.SpotifyNowPlayingToWechat(contact="陈静")
         init_apps = _apps_state()

@@ -16,7 +16,7 @@ Alipay task definitions.
 # [L1] CheckBalance                  看看我理财总资产有多少钱
 # [L3] DisableAllNotifications       关闭支付宝的所有新消息提醒
 # [L1] ShowReceiveQRCode             打开支付宝的收钱二维码
-# [L3] SearchTransferRecords         看看支付宝账单里'{keyword}'有多少条记录
+# [L3] SearchTransferRecords         看看支付宝账单里{keyword}类型的记录有多少条
 # [L2] SendMessageToContact          在支付宝给'{contact}'发一条消息，'{text}'
 # [L3] ConfigureLanguageAndFastPay   在支付宝中把语言切换为英文，同时开启极速付款并关闭付款彩蛋
 # [L2] EnableRefreshSound            在支付宝中开启刷新音效
@@ -33,9 +33,10 @@ from typing import Any
 import re
 
 from bench_env.task.base import BaseTask
-from bench_env.task.common_tasks import CriteriaTask, AnswerTask, match_value
+from bench_env.task.common_tasks import CriteriaTask, AnswerTask, build_answer_checks, match_value
 from bench_env.task.judge import JudgeInput
 from bench_env.task.alipay.app import Alipay
+from bench_env.task.utils import now_ms
 
 
 # =============================================================================
@@ -337,8 +338,8 @@ class ShowReceiveQRCode(CriteriaTask):
 
 
 class SearchTransferRecords(AnswerTask):
-    """搜索支付宝账单记录数"""
-    templates = ["看看支付宝账单里'{keyword}'有多少条记录"]
+    """统计支付宝账单记录数；「转账」只统计转账类型。"""
+    templates = ["看看支付宝账单里{keyword}类型的记录有多少条"]
     apps = ["alipay"]
     scope = "S1"
     objective = "query"
@@ -359,7 +360,10 @@ class SearchTransferRecords(AnswerTask):
 
     def get_answer(self, input: JudgeInput) -> int:
         ali = Alipay(input.apps_init["alipay"])
-        return ali.count_bill_search_results(str(self.p.keyword))
+        keyword = str(self.p.keyword).strip()
+        if keyword == "转账":
+            return ali.count_bill_quick_filter_results(keyword, until_ms=now_ms(input.os_init))
+        return ali.count_bill_search_results(keyword)
 
 
 class SendMessageToContact(CriteriaTask):
@@ -538,9 +542,9 @@ class FindLargestTransferPartner(AnswerTask):
     answer_fields = [{"type": "text", "label": "交易对象", "hint": "如：王五"}]
 
     def get_answer(self, input: JudgeInput) -> str:
-        ali = Alipay(input.apps_init["alipay"])
-        totals: dict[str, float] = {}
-        for t in ali.transactions:
-            name = str(t["counterpartyName"])
-            totals[name] = totals.get(name, 0.0) + abs(float(t["delta"]))
-        return max(totals, key=totals.get)  # type: ignore[arg-type]
+        return Alipay(input.apps_init["alipay"]).largest_transaction_partner()
+
+    def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
+        expected = self.get_answer(input)
+        normalized = Alipay.normalize_partner_text(str(input.answer or ""))
+        return build_answer_checks(Alipay.normalize_partner_text(expected), normalized)

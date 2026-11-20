@@ -498,6 +498,25 @@ def _meeting_join_and_notify_sms_negative():
     return task, _make_input(_apps_state(), _apps_state(tencent_meeting=curr_tm), curr_os=curr_os)
 
 
+def test_meeting_join_and_notify_sms_allows_contact_search_history():
+    task, judge_input = _meeting_join_and_notify_sms_positive()
+    judge_input.apps_init["contacts"] = {"searchHistory": []}
+    judge_input.apps["contacts"] = {"searchHistory": [task.p.contact]}
+
+    result = task.evaluate(judge_input)
+
+    assert result.passed, (result.issues, result.warnings)
+
+
+def test_weather_conditional_cancel_meeting_allows_city_search_history():
+    task, judge_input = _weather_conditional_cancel_meeting_positive()
+    judge_input.apps["weather"]["searchHistory"] = [task.p.city]
+
+    result = task.evaluate(judge_input)
+
+    assert result.passed, (result.issues, result.warnings)
+
+
 def _meeting_multi_channel_notify_positive():
     task = _tasks_module.MeetingMultiChannelNotify(contact1="陈静", contact2="张三")
     meeting = _tm_new_meeting(

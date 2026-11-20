@@ -20,7 +20,7 @@ Weather app task definitions.
 # [L3] CompareTempRange          {city1}和{city2}哪个城市明天温差更大
 # [L3] CompareHumidity           {city1}和{city2}哪个城市现在更潮湿
 # [L3] ColdestDayIn14            {city}这个城市未来两周最冷的是哪天（当日最低温最低的一天），最低温是多少
-# [L4] NightLowTemp              帮我看看{city}这个城市今晚18点到次日4点的最低气温是多少
+# [L4] NightLowTemp              帮我看看{city}这个城市{window}的最低气温是多少
 # [L2] AddCityAndFindWarmestDay  把{city}加到天气里，然后看看那边未来一周哪天最暖和
 # [L4] ThreeCityRainCheck        {city1}、{city2}和{city3}未来一周哪个城市最不容易下雨
 # [L4] ConditionalAction         如果{city}这个城市现在超过{temp}度就把天气预警提醒打开，没超过就关掉
@@ -585,7 +585,7 @@ class ColdestDayIn14(CriteriaTask):
 
 
 class NightLowTemp(AnswerTask):
-    templates = ["帮我看看{city}这个城市今晚18点到次日4点的最低气温是多少"]
+    templates = ["帮我看看{city}这个城市{window}的最低气温是多少"]
     apps = ["weather"]
     scope = "S1"
     objective = "query"
@@ -596,22 +596,21 @@ class NightLowTemp(AnswerTask):
     answer_fields = [{"type": "number", "label": "最低气温（°C）"}]
     parameters = {
         "city": {"type": "enum", "values": WEATHER_SAVED_CITIES, "default": "广州"},
+        "window": {
+            "type": "string",
+            "sampler": Weather.sample_night_window,
+            "default": "今晚18点到次日4点",
+            "description": "当前24小时预报中完整可见的夜间时段",
+        },
     }
     expected_changes = ["selectedCityId", "bundlesByCityId", "searchHistory", "lastAccess"]
 
     def get_answer(self, input: JudgeInput) -> Any:
-        hourly = Weather(input.apps_init["weather"]).weather_hourly(self.p.city)
-        night_hours: list[float] = []
-        for item in hourly:
-            hour = Weather.hour_from_fx_time(item["fxTime"])
-            if hour is None:
-                raise ValueError(f"Invalid hourly fxTime for city '{self.p.city}': {item['fxTime']}")
-            # Night window: 18:00-23:59 and 00:00-05:59 (inclusive of matching hours).
-            if hour >= 18 or hour < 4:
-                night_hours.append(float(item["temp"]))
-        if not night_hours:
-            raise ValueError(f"No night hourly data for city '{self.p.city}'")
-        return min(night_hours)
+        return Weather(input.apps_init["weather"]).night_low_temp(
+            self.p.city, os_state=input.os_init, window=str(self.p.window)
+        )
+
+
 class AddCityAndFindWarmestDay(BaseTask):
     templates = ["把{city}加到天气里，然后看看那边未来一周哪天最暖和"]
     apps = ["weather"]
@@ -630,7 +629,6 @@ class AddCityAndFindWarmestDay(BaseTask):
         "bundlesByCityId",
         "searchHistory",
         "lastAccess",
-        "weatherLibrary",
     ]
 
     def get_answer(self, input: JudgeInput) -> dict[str, Any]:
@@ -778,7 +776,6 @@ class AddCityFullReport(BaseTask):
         "bundlesByCityId",
         "searchHistory",
         "lastAccess",
-        "weatherLibrary",
     ]
 
     def get_answer(self, input: JudgeInput) -> dict[str, Any]:

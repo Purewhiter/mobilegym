@@ -463,11 +463,8 @@ class BuyTicketForPassenger(BaseTask):
     expected_changes: ClassVar[list[str]] = BOOKING_EXPECTED_CHANGES
 
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
-        rail = Railway12306(
-            input.apps["railway12306"],
-            init=input.apps_init["railway12306"],
-        )
-        _, target_train = rail.inspect_booking_target(
+        rail = Railway12306.for_booking(input)
+        target = rail.inspect_booking_target(
             from_station=str(self.p.from_station),
             to_station=str(self.p.to_station),
             date=str(self.p.date),
@@ -476,14 +473,13 @@ class BuyTicketForPassenger(BaseTask):
         )
         seat_type = str(self.p.seat_type)
 
-        expected_train_no = target_train["trainNo"] if target_train else None
         return [
             rail.check_booking_order(
                 from_station=str(self.p.from_station),
                 to_station=str(self.p.to_station),
                 date=str(self.p.date),
                 passenger_names=[str(self.p.name)],
-                expected_train_no=expected_train_no,
+                booking_target=target,
                 seat_type=seat_type,
             )
         ]
@@ -521,7 +517,7 @@ class BuyTicketsForTwoPassengers(BaseTask):
         "schedule_pref": SCHEDULE_PREF_PARAM,
         "seat_type": SEAT_TYPE_PARAM,
         "_bookable_trip": {
-            "sampler": Railway12306.sample_bookable_trip,
+            "sampler": Railway12306.sample_two_passenger_trip,
             "fields": {
                 "from_station": "from_station",
                 "to_station": "to_station",
@@ -533,29 +529,32 @@ class BuyTicketsForTwoPassengers(BaseTask):
     }
     expected_changes: ClassVar[list[str]] = BOOKING_EXPECTED_CHANGES
 
-    def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
-        rail = Railway12306(
-            input.apps["railway12306"],
-            init=input.apps_init["railway12306"],
+    async def _post_sample(self, env: Any) -> None:
+        state = await env.get_state()
+        inventory = Railway12306.build_two_passenger_seat_inventory(
+            state, from_station=self.p.from_station, to_station=self.p.to_station,
+            date=self.p.date, schedule_pref=self.p.schedule_pref, seat_type=self.p.seat_type,
         )
-        _, target_train = rail.inspect_booking_target(
+        await env.set_state({"apps": {"railway12306": {"seatInventory": inventory}}})
+
+    def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
+        rail = Railway12306.for_booking(input)
+        names = [str(self.p.name), str(self.p.name2)]
+        target = rail.inspect_booking_target(
             from_station=str(self.p.from_station),
             to_station=str(self.p.to_station),
             date=str(self.p.date),
             schedule_pref=self.p.schedule_pref,
-            seat_type=str(self.p.seat_type),
+            seat_type=str(self.p.seat_type), min_count=len(names),
         )
         seat_type = str(self.p.seat_type)
-        names = [str(self.p.name), str(self.p.name2)]
-
-        expected_train_no = target_train["trainNo"] if target_train else None
         return [
             rail.check_booking_order(
                 from_station=str(self.p.from_station),
                 to_station=str(self.p.to_station),
                 date=str(self.p.date),
                 passenger_names=names,
-                expected_train_no=expected_train_no,
+                booking_target=target,
                 seat_type=seat_type,
             )
         ]
@@ -606,11 +605,8 @@ class BuyTicketForNewPassenger(BaseTask):
     expected_changes: ClassVar[list[str]] = BOOKING_WITH_PASSENGER_CHANGES
 
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
-        rail = Railway12306(
-            input.apps["railway12306"],
-            init=input.apps_init["railway12306"],
-        )
-        _, target_train = rail.inspect_booking_target(
+        rail = Railway12306.for_booking(input)
+        target = rail.inspect_booking_target(
             from_station=str(self.p.from_station),
             to_station=str(self.p.to_station),
             date=str(self.p.date),
@@ -619,7 +615,6 @@ class BuyTicketForNewPassenger(BaseTask):
         )
         seat_type = str(self.p.seat_type)
 
-        expected_train_no = target_train["trainNo"] if target_train else None
         passenger_check = rail.check_new_passenger(
             name=str(self.p.name),
             id_no=str(self.p.id_no),
@@ -632,7 +627,7 @@ class BuyTicketForNewPassenger(BaseTask):
                 to_station=str(self.p.to_station),
                 date=str(self.p.date),
                 passenger_names=[str(self.p.name)],
-                expected_train_no=expected_train_no,
+                booking_target=target,
                 seat_type=seat_type,
             ),
         ]

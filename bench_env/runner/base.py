@@ -370,7 +370,6 @@ class Controller:
                 final_state = await get_final_state(
                     required_apps=list(task.apps) if task.apps else None
                 )
-                from dataclasses import replace as dc_replace
                 obs = dc_replace(obs, state=final_state)
             except Exception as e:
                 error = f"Final state capture failed: {type(e).__name__}: {e}"

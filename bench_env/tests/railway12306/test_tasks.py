@@ -849,6 +849,60 @@ def _buy_tickets_for_two_passengers_positive_case():
     return task, _make_task_input(init, curr)
 
 
+@pytest.mark.parametrize(("pref", "date", "seat", "scarce", "restocked"), [
+    ("earliest", "2026-03-16", "商务", "G1970|AOH|NKH|businessSeat", "G1802|AOH|NKH|businessSeat"),
+    ("latest", "2026-03-29", "一等", "G206|AOH|NKH|firstClass", "G7068|SHH|NJH|firstClass"),
+])
+def test_two_passenger_setup_restocks_the_next_distinct_departure(pref, date, seat, scarce, restocked):
+    inventory = Railway12306.build_two_passenger_seat_inventory(
+        {"apps": {"railway12306": {"clock": {"today": "2026-03-15", "nowHHmm": "12:00"}}}},
+        from_station="上海", to_station="南京", date=date, schedule_pref=pref, seat_type=seat,
+    )
+    assert inventory[f"{date}|{scarce}"] == 1
+    assert inventory[f"{date}|{restocked}"] == 8
+
+
+@pytest.mark.parametrize("legacy_clock", [False, True])
+@pytest.mark.parametrize(("train_no", "passed"), [("G7032", False), ("G3124", True)])
+def test_two_passenger_capacity_uses_initial_device_inventory(train_no, passed, legacy_clock):
+    task, example = _buy_tickets_for_two_passengers_positive_case()
+    init = copy.deepcopy(example.apps_init["railway12306"])
+    init["clock"] = {"today": "2026-03-15", "nowHHmm": "10:00"}
+
+    class Env:
+        async def get_state(self):
+            return {"apps": {"railway12306": init}, "os": TEST_OS_STATE}
+
+        async def set_state(self, patch):
+            init.update(patch["apps"]["railway12306"])
+
+    asyncio.run(task._post_sample(Env()))
+    first_key = "2026-03-20|G7032|SHH|NJH|secondClass"
+    assert init["seatInventory"][first_key] == 1
+    # Exact capacity on the next train. A final-state query would see 0 after booking it.
+    init["seatInventory"]["2026-03-20|G3124|SHH|NKH|secondClass"] = 2
+    order = _booking_order(
+        "TWO", train_no=train_no, to_station="南京南" if passed else "南京",
+        tickets=example.apps["railway12306"]["orders"][-1]["tickets"],
+    )
+    curr = _booking_curr_state(init, orders=[*init["orders"], order])
+    if legacy_clock:
+        del init["clock"]
+    timestamp = int(datetime.datetime.fromisoformat("2026-03-15T10:00:00+08:00").timestamp() * 1000)
+    checks = task.check_goals(_make_task_input(init, curr, init_os={"time": timestamp}))
+    assert all(check["passed"] for check in checks) is passed
+
+
+def test_legacy_inventory_uses_the_local_date_in_its_booking_clock(monkeypatch):
+    local_time = datetime.datetime.fromisoformat("2026-03-16T00:30:00+08:00")
+    monkeypatch.setattr("bench_env.task.railway12306.app.sim_datetime", lambda _: local_time)
+    state = {"seatInventory": {}}
+
+    railway = Railway12306.for_booking(_make_task_input(state, state))
+
+    assert railway.init.raw["clock"] == {"today": "2026-03-16", "nowHHmm": "00:30"}
+
+
 def _buy_tickets_for_two_passengers_negative_case():
     task = _tasks_module.BuyTicketsForTwoPassengers(
         name="赵宇轩",
@@ -1276,3 +1330,30 @@ class TestLiveQueryTasks:
             JudgeInput(init_obs=inp.init_obs, last_obs=inp.last_obs, answer=answer)
         )
         assert result.success, f"Flexible format failed: {result.issues}"
+
+
+@pytest.mark.live
+@pytest.mark.asyncio(loop_scope="session")
+async def test_find_trains_after_local_midnight(env):
+    """At 07:30 the browser and catalog use the same date for the departure cutoff."""
+    await env.reset(app_ids=["railway12306"])
+    cdp = await env.page.context.new_cdp_session(env.page)
+    try:
+        await cdp.send("Emulation.setTimezoneOverride", {"timezoneId": "Asia/Shanghai"})
+        await env.page.evaluate("""() => {
+            window.__SIM_TIME__.setSimulatedTime('2026-03-16 07:30:00', false);
+        }""")
+        await env.open_app("railway12306", wait_stable=True)
+        await env.set_state({"apps": {"railway12306": {"from": "上海", "to": "南京", "date": "2026-03-16"}}})
+        await env.page.locator('[data-trigger="nav.queryResult"]').click()
+        await env.page.wait_for_function("""() => {
+            const state = window.__SIM__.getState().apps.railway12306;
+            return state.lastQuerySummary?.date === '2026-03-16' && !state.queryState.loading;
+        }""")
+        trains = (await env.get_final_state())["apps"]["railway12306"]["queryState"]["directTrains"]
+    finally:
+        await cdp.send("Emulation.setTimezoneOverride", {"timezoneId": ""})
+        await cdp.detach()
+
+    assert trains
+    assert all(train["departTime"] > "07:30" for train in trains)

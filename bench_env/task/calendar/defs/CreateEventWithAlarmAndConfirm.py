@@ -32,7 +32,7 @@ class CreateEventWithAlarmAndConfirm(BaseTask):
     """创建日程 + 提前30分钟提醒。"""
 
     templates = [
-        '{date}的晚上6点半到8点，帮我在日历里安排一个日程叫"{title}"，再顺手加个提前30分钟提醒，闹钟提醒打开。',
+        '{date}的晚上6点半到8点，帮我在日历里安排一个日程叫"{title}"，设置提前30分钟提醒，闹钟提醒打开。',
     ]
     apps = ["calendar"]
     scope = "S1"

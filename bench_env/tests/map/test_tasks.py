@@ -553,16 +553,103 @@ class TestMapAccessor:
 
     def test_geo_search_filters_registered_subbrand_pois_by_default(self):
         expected_filtered_keywords = {
-            "肯德基": ("甜品站", "宅急送", "Select"),
+            "肯德基": ("甜品站", "宅急送"),
             "麦当劳": ("甜品站",),
             "必胜客": ("宅急送",),
         }
         for query, keywords in expected_filtered_keywords.items():
             raw_names = [str(place["name"]) for place in Map.geo_search(query, limit=0, excludes=None)]
             filtered_names = [str(place["name"]) for place in Map.geo_search(query, limit=0)]
-            assert any(any(keyword in name for keyword in keywords) for name in raw_names), query
-            assert all(not any(keyword in name for keyword in keywords) for name in filtered_names), query
+            assert filtered_names == [
+                name for name in raw_names if not any(keyword in name for keyword in keywords)
+            ], query
             assert len(filtered_names) < len(raw_names), query
+
+    def test_fuel_and_charging_stations_have_separate_search_results(self):
+        fuel = Map.geo_search("加油站", limit=0)
+        charging = Map.geo_search("充电站", limit=0)
+        assert fuel and {place["primary_type"] for place in fuel} == {"gas_station"}
+        assert len(charging) == 3
+        assert {place["primary_type"] for place in charging} == {"electric_vehicle_charging_station"}
+        assert {place["place_id"] for place in fuel}.isdisjoint(place["place_id"] for place in charging)
+
+    @pytest.mark.parametrize(("meters", "display"), [(5, "10 米"), (995, "1.0 公里"), (1250, "1.3 公里")])
+    def test_route_step_distance_follows_map_display_rounding(self, meters, display):
+        step = {"instruction": "向左转，进入测试路", "distance_meters": meters}
+        result = Map.check_geo_steps(f"左转进入测试路，行驶{display}", [step])
+        assert result["passed"]
+        assert result["expected"] == [f"向左转，进入测试路 {display}"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "passed"),
+    [
+        ("沿中关村南一条向北行驶260米，到中关村南路。向右急转进入中关村南路，行驶300米。左转进入中关村东路，行驶550米。", True),
+        ("从中关村南一条向北行驶，到中关村南路262米。右急转进入中关村南路296米。左转进入中关村东路546米。", False),
+        ("从中关村南一条向北行驶260米，到中关村南路。左急转进入中关村南路300米。左转进入中关村东路550米。", False),
+        ("从中关村南一条向北行驶260米，到中关村南路。右急转进入中关村南路550米。左转进入中关村东路300米。", False),
+    ],
+)
+def test_route_task_uses_displayed_distance_on_each_step(answer, passed):
+    task = _tasks_module.CheckRouteSuccess(origin="国家图书馆", destination="颐和园")
+    current = _state(route=_route(mode="DRIVING", origin="中国国家图书馆", destination="颐和园"))
+    result = task.evaluate(_make_task_input(copy.deepcopy(BASE_STATE), current, answer=answer))
+
+    assert result.judge_error is None
+    assert result.passed is passed
+    assert {check["field"]: check["passed"] for check in result.issues} == {
+        "route_generated": True, "route_steps": passed,
+    }
+
+
+@pytest.mark.parametrize("use_closest", [True, False])
+def test_nearest_fuel_route_distinguishes_same_name_stations(use_closest):
+    task = _tasks_module.FindNearestAndRoute(category="加油站")
+    results = Map.geo_search("加油站", limit=0)
+    closest = Map.nearest_from_results(results)
+    assert closest["place_id"] == "ChIJBWa8OAZU8DURTg2Lshuo_mY"
+    destination = closest if use_closest else next(
+        place for place in results if place["name"] == closest["name"] and place["place_id"] != closest["place_id"]
+    )
+    route = _route(mode="DRIVING", destination=destination["name"])
+    route["destination"].update(lat=destination["lat"], lng=destination["lng"])
+    current = _with_new_search(_state(route=route), "加油站")
+
+    result = task.evaluate(_make_task_input(copy.deepcopy(BASE_STATE), current))
+
+    assert result.judge_error is None
+    assert result.passed is use_closest
+
+
+def test_nearest_rating_task_explicitly_requires_a_rating():
+    task = _tasks_module.FindNearestWithRating(category="加油站")
+    assert "有评分" in task.description
+    current = _with_new_search(_state(), "加油站")
+    inp = _make_task_input(copy.deepcopy(BASE_STATE), current, answer="加油站，3分")
+    assert task.get_answer(inp) == {"name": "加油站", "rating": 3.0}
+    assert task.evaluate(inp).passed
+
+
+@pytest.mark.parametrize("template_index", [0, 1])
+@pytest.mark.parametrize(
+    ("category", "prefix"),
+    [
+        ("肯德基", "我要吃肯德基。"),
+        ("麦当劳", "我要吃麦当劳。"),
+        ("必胜客", "我要吃必胜客。"),
+        ("咖啡馆", ""),
+        ("加油站", ""),
+    ],
+)
+def test_rating_rank_description_uses_sampled_restaurant_brand(template_index, category, prefix):
+    task = _tasks_module.NearestInRadiusRatingRank(category=category, radius=3000)
+    task._template_index = template_index
+    assert task.description == prefix + task.templates[template_index].format(category=category, radius="3公里")
+
+
+def test_kfc_rank_counts_select_as_a_restaurant():
+    task = _tasks_module.NearestInRadiusRatingRank(category="肯德基", radius=3000)
+    assert task.get_answer(_make_task_input(copy.deepcopy(BASE_STATE), _state())) == 6
 
 
 def _check_drive_route_positive_case():

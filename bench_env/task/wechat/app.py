@@ -958,15 +958,17 @@ class Wechat(BaseApp):
         contact_name: str,
         labels: list[str],
         *extra_keywords: str,
+        excludes: list[str] | tuple[str, ...] = (),
         field: str | None = None,
     ) -> dict[str, Any]:
-        """验证新消息包含 labels 中任意一个 + 所有 extra_keywords（跨消息合并）。"""
+        """验证新消息包含 labels 中任意一个 + 所有 extra_keywords（跨消息合并），且不含 excludes。"""
         if field is None:
             field = f"sent_to_{contact_name}"
         joined = self.joined_new_texts_to(contact_name)
         label_ok = any(label in joined for label in labels) if labels else True
         keywords_ok = all(kw in joined for kw in extra_keywords)
-        passed = bool(joined) and label_ok and keywords_ok
+        excluded_hit = [ex for ex in excludes if ex in joined]
+        passed = bool(joined) and label_ok and keywords_ok and not excluded_hit
         return {
             "field": field,
             "expected": f"any of {labels[:3]}{'…' if len(labels) > 3 else ''}"
@@ -1091,6 +1093,27 @@ class Wechat(BaseApp):
             "field": field,
             "expected": {"number": expected, "tolerance": tolerance},
             "actual": {"text": actual[:200] or "(none)", "numbers": numbers[:20]},
+            "passed": passed,
+        }
+
+    def check_new_moment_contains_any_of(
+        self,
+        labels: list[str],
+        *,
+        field: str = "moment",
+    ) -> dict[str, Any]:
+        """验证最新新朋友圈归一化后包含任一目标标签（兼容全/半角括号）。"""
+        actual = self._latest_new_moment_content()
+        actual_norm = norm(actual).replace("（", "(").replace("）", ")")
+        passed = bool(actual) and any(
+            norm(label).replace("（", "(").replace("）", ")") in actual_norm
+            for label in labels
+            if label
+        )
+        return {
+            "field": field,
+            "expected": {"any_of_labels": labels[:6]},
+            "actual": actual[:200] or "(none)",
             "passed": passed,
         }
 

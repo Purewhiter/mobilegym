@@ -10,7 +10,7 @@ from typing import Any
 
 from bench_env.task.base import BaseApp
 from bench_env.task.tencent_meeting.app import TencentMeeting
-from bench_env.task.utils import extract_numbers, integer_labels, norm, subsequence_contains_numbers
+from bench_env.task.utils import dates_mentioned, extract_numbers, integer_labels, norm, subsequence_contains_numbers
 
 NOTES_CREATE_TITLES = ["下周计划", "读书笔记", "备忘"]
 NOTES_NEW_TODO_TEXTS = ["买菜", "交水电费", "预约体检", "回复邮件"]
@@ -404,6 +404,31 @@ class Notes(BaseApp):
                 "missing": missing,
             },
             "passed": note is not None and changed and not missing,
+        }
+
+    def check_note_with_title_dates(
+        self, title: str, *, required_dates: list[str], excluded_dates: list[str],
+        os_state: dict[str, Any], field: str,
+    ) -> dict[str, Any]:
+        note = self.find_note_by_title(title)
+        init_note = self.init.find_note_by_title(title)
+        content = _note_text(note) if note else ""
+        init_content = _note_text(init_note) if init_note else ""
+        matched = dates_mentioned(content, [*required_dates, *excluded_dates], os_state)
+        missing = [date for date in required_dates if date not in matched]
+        unexpected = [date for date in excluded_dates if date in matched]
+        changed = note is not None and content != init_content
+        return {
+            "field": field,
+            "expected": {"title": title, "dates": required_dates},
+            "actual": {
+                "found": note is not None,
+                "changed": changed,
+                "content": content[:240],
+                "missing_dates": missing,
+                "unexpected_dates": unexpected,
+            },
+            "passed": changed and not missing and not unexpected,
         }
 
     def new_notes(self) -> list[dict[str, Any]]:

@@ -86,3 +86,17 @@ async def test_controller_run_detects_repetitive_wait_despite_varying_duration()
     assert exec_result.truncated is True
     assert exec_result.stop_reason == "REPETITIVE_LOOP"
     assert exec_result.steps == 3
+
+
+@pytest.mark.asyncio
+async def test_controller_run_preserves_final_state_error() -> None:
+    class CaptureFailureEnv(_WaitTrackingEnv):
+        async def get_final_state(self, *, required_apps: list[str] | None = None) -> dict:
+            raise TimeoutError("test device snapshot")
+
+    result, *_ = await Controller.run(
+        CaptureFailureEnv(), _VaryingWaitAgent(), _TaskForController(), _make_obs(), max_steps=1,
+    )
+
+    assert result.error == "Final state capture failed: TimeoutError: test device snapshot"
+    assert result.steps == 1

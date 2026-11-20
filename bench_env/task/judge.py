@@ -428,10 +428,10 @@ class StateComparator:
             List of unexpected changes
         """
         def _is_expected(path: str, exp: str, is_addition: bool = False) -> bool:
-            # 处理通配符：* (任意路径段) 和 [] (任意数组下标)
+            # [] matches both numeric indices and keys emitted by the object-array diff.
             if "*" in exp or "[]" in exp:
                 esc = re.escape(exp)
-                esc = esc.replace(re.escape("[]"), r"\[\d+\]")
+                esc = esc.replace(re.escape("[]"), r"\[(?:\d+|[A-Za-z_]\w*=[^\]]+)\]")
                 esc = esc.replace(r"\*", r"[^.\[]+")
                 if re.fullmatch(esc, path):
                     return True
@@ -439,8 +439,8 @@ class StateComparator:
                 # 例如：exp="apps.*._temp", path="apps.wechat._temp.queryLoading"
                 if re.match(esc + r"(\.|\[)", path):
                     return True
-                # 反向匹配：仅对新增元素生效，且仅限 [] 通配符
-                # [] 反向匹配有意义：期望 moments[].content 变化 → moments[0] 整条新增也是预期的
+                # Preserve numeric-index reverse matching. A wildcard on a leaf
+                # must not implicitly allow adding a whole ID-keyed record.
                 # * 反向匹配无意义：期望 apps.*._temp 变化 ≠ apps.wechat 整棵子树新增是预期的
                 if is_addition and "*" not in exp:
                     path_segs = re.findall(r'[^.\[]+|\[\d*\]', path)

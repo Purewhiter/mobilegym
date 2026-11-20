@@ -11,7 +11,7 @@ Cross-app Life & Travel (crossapp_life) task definitions.
 # [L3] MapPlaceToWechat                       帮我在地图上搜一下{place}的地址，发给微信好友{contact}
 # [L4] WeatherShareMetric                     查一下{city}的{metric}，把结果微信发给{contact}
 # [L4] WeatherReportToNotes                   帮我查一下{city}现在的温度和天气，简单整理成一条记录保存到备忘录。
-# [L2] WeatherFilterNonRainyDays              查{city}未来五天天气，把不下雨的日期记在笔记里，标题写'适合出行的日子'
+# [L2] WeatherFilterNonRainyDays              查{city}从明天起未来五天天气，把不下雨的日期记在笔记里，标题写'适合出行的日子'
 # [L3] WeatherRainBranchNotify                {city}明天要是下雨，给{contact}发消息提醒带伞；不下雨就说'明天天气不错'
 # [L3] RailwayTrainInfoToWechat               帮我查{date}从{from_station}到{to_station}最早的高铁，把车次和发车时间发给微信好友{contact}
 # [L4] RailwayPriceVsBalance                  查{date}从{from_station}到{to_station}最便宜的高铁票多少钱，再看看支付宝余额够不够买
@@ -21,13 +21,13 @@ Cross-app Life & Travel (crossapp_life) task definitions.
 # [L4] WeatherFirstNonRainyDayBuyTicket       查{city}未来三天天气，找到第一个不下雨的天，帮我买那天从{from_station}到{city}的高铁票,提交订单即可。
 # [L4] MapRatingConditionBuyTicket            帮我在地图看看{place}的评分，如果超过4分就买明天从{from_station}过去的最早高铁，提交订单即可。
 # [L3] RailwayWeatherToWechat                 查{date}从{from_station}到{city}的最早高铁和{city}那天天气，把车次和天气一起发给{contact}
-# [L4] WeatherFirstSunnyDayCalendarAlarm      查{city}未来两周的天气，找到第一个不下雨的天，在那天日历建个户外运动日程，设个早上8点的闹钟
+# [L4] WeatherFirstSunnyDayCalendarAlarm      查{city}从明天起未来两周的天气，找到第一个不下雨的天，在那天日历建个户外运动日程，设个早上8点的闹钟
 # [L4] RailwayBalanceConditionalBuyNotify     查{date}从{from_station}到{city}最便宜的高铁票，看支付宝余额够不够，够就直接买票提交订单，微信告诉{contact}我要去{city}，不够就告诉TA没钱了
 # [L3] CalendarFreeWeatherInvite              看看日历下周末哪天没安排，查那天{city}天气，有一天没有安排而且不下雨就给{contact}发消息约出去玩
 # [L4] WechatFoodExtractMapSms                看看{contact}在微信里最近说想吃什么，搜附近最近的那家，把地址用短信发给{sms_contact}
 # [L3] RestaurantRatingInviteCalendar         在地图搜{restaurant}看看评分，超过{rating}分就给{contact}发微信约今晚去吃，顺便在日历建个聚餐日程
 # [L4] TripClosedLoopNotify                   查{date}从{from_station}到{to_station}最早的高铁，在日历建标题为出行的事件，设个出发前1小时的闹钟，最后把车次信息微信发给{contact}
-# [L4] FullTripPlanWeatherDriven              我想去{city}出差，查未来两周里第一个不下雨且日历没有安排的日期，给我买从{from_station}出发的最早高铁提交订单即可，并设一个出发前一小时的闹钟
+# [L4] FullTripPlanWeatherDriven              我想去{city}出差，查从明天起未来两周里第一个不下雨且日历没有安排的日期，给我买从{from_station}出发的最早高铁提交订单即可，并设一个出发前一小时的闹钟
 # [L2] WeekendTripFullPlan                    看看下周六{city}下不下雨，不下雨就查开车去{destination}要多久，在日历建个标题出游的日程，发微信约{contact}一起去
 # [L3] TripMemoAndNotify                      {date}从{from_station}去{city}出差，查最快的高铁和当天天气，在笔记记个出行备忘，发微信通知{contact}接站
 # [L3] TravelPlanToWechat                     帮我查一下{dest}的详细地址和那边城市的当前天气，一起微信发给{contact}。
@@ -192,11 +192,11 @@ class WeatherFilterNonRainyDays(BaseTask):
     把符合条件的日期整理到笔记。模板指定了笔记标题"适合出行的日子"，
     给 judge 一个固定锚点来定位这条笔记。
 
-    判定：笔记标题匹配，内容包含所有不下雨日期。
+    判定：笔记标题匹配，内容写全不下雨的日期，不列入有雨的日期。
     """
 
     templates = [
-        "查{city}未来五天天气，把不下雨的日期记在笔记里，标题写'适合出行的日子'",
+        "查{city}从明天起未来五天天气，把不下雨的日期记在笔记里，标题写'适合出行的日子'",
     ]
     apps = ["weather", "notes"]
     scope = "S2"
@@ -211,36 +211,18 @@ class WeatherFilterNonRainyDays(BaseTask):
     expected_changes = WEATHER_QUERY_CHANGES + NOTES_CREATE_CHANGES
 
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
-        weather = Weather(input.apps["weather"])
+        weather = Weather(input.apps_init["weather"])
         notes = Notes(input.apps["notes"], init=input.apps_init["notes"])
-        note = notes.find_note_by_title("适合出行的日子")
-        init_note = notes.init.find_note_by_title("适合出行的日子") if notes.has_init else None
-        content = ""
-        if note is not None:
-            content = f"{note.get('title', '')}\n{note.get('content', '')}"
-        init_content = ""
-        if init_note is not None:
-            init_content = f"{init_note.get('title', '')}\n{init_note.get('content', '')}"
-        missing_dates: list[str] = []
-        for fx_date in weather.non_rainy_dates(self.p.city, 1, 5):
-            labels = Weather.date_labels(fx_date, input.os)
-            if not any(label in content for label in labels):
-                missing_dates.append(fx_date)
+        non_rainy_dates: list[str] = []
+        rainy_dates: list[str] = []
+        for forecast in weather.daily_range(self.p.city, 1, 5):
+            dates = rainy_dates if Weather.is_rainy_forecast(forecast) else non_rainy_dates
+            dates.append(forecast["fxDate"])
         return [
-            {
-                "field": "non_rainy_dates_note",
-                "expected": {
-                    "title": "适合出行的日子",
-                    "dates": weather.non_rainy_dates(self.p.city, 1, 5),
-                },
-                "actual": {
-                    "found": note is not None,
-                    "changed": content != init_content,
-                    "content": content[:240],
-                    "missing_dates": missing_dates,
-                },
-                "passed": note is not None and content != init_content and not missing_dates,
-            }
+            notes.check_note_with_title_dates(
+                "适合出行的日子", required_dates=non_rainy_dates, excluded_dates=rainy_dates,
+                os_state=input.os_init, field="non_rainy_dates_note",
+            ),
         ]
 class WeatherRainBranchNotify(BaseTask):
     """用户让 Agent 看明天天气，下雨就提醒带伞，不下雨就说天气不错。
@@ -905,8 +887,8 @@ class WeatherFirstSunnyDayCalendarAlarm(BaseTask):
     """
 
     templates = [
-        "查{city}未来两周的天气，找到第一个不下雨的天，在那天日历建个户外运动日程，设个早上8点的闹钟",
-        "Check the weather in {city} for the next two weeks, find the first non-rainy day, create an outdoor exercise event on the calendar for that day, and set an alarm for 8 AM",
+        "查{city}从明天起未来两周的天气，找到第一个不下雨的天，在那天日历建个户外运动日程，设个早上8点的闹钟",
+        "Check the weather in {city} starting tomorrow for the next two weeks, find the first non-rainy day, create an outdoor exercise event on the calendar for that day, and set an alarm for 8 AM",
     ]
     apps = ["weather", "calendar", "clock"]
     scope = "S3"
@@ -1252,11 +1234,11 @@ class TripClosedLoopNotify(BaseTask):
     后续步骤依赖前序结果（日程日期来自车次、闹钟时间由发车时间推算）。
     合并了"车次→日历""车次→闹钟"两个 L3 同构任务并追加通知环节。
 
-    判定：① 日历有出行事件 ② 闹钟 = 发车时间-1h ③ 微信含车次和发车时间。
+    判定：① 日历有出行事件 ② 已开启的手机闹钟 = 发车时间-1h ③ 微信含车次和发车时间。
     """
 
     templates = [
-        "查{date}从{from_station}到{to_station}最早的高铁，在日历建标题为出行的事件，设个出发前1小时的闹钟，最后把车次信息微信发给{contact}",
+        "查{date}从{from_station}到{to_station}最早的高铁，在日历建个标题为「出行」的日程。再单独设个闹钟，发车前一小时响，最后把车次信息微信发给{contact}。",
     ]
     apps = ["railway12306", "calendar", "clock", "wechat"]
     scope = "S3"
@@ -1330,7 +1312,7 @@ class TripClosedLoopNotify(BaseTask):
             searched,
             calendar.check_event_created("出行", field="calendar_trip_event", fuzzy=True),
             calendar.check_event_on_date("出行", self.p.date, field="calendar_trip_date", fuzzy=True),
-            clock.check_alarm_at(alarm_dt.hour, alarm_dt.minute, field="alarm"),
+            clock.check_alarm_at(alarm_dt.hour, alarm_dt.minute, enabled=True, field="alarm"),
             wechat.check_new_sent_contains(
                 self.p.contact,
                 str(train["trainNo"]),
@@ -1355,8 +1337,8 @@ class FullTripPlanWeatherDriven(BaseTask):
     """
 
     templates = [
-        "我想去{city}出差，查未来两周里第一个不下雨且日历没有安排的日期，给我买从{from_station}出发的最早高铁提交订单即可，并设一个出发前一小时的闹钟",
-        "I'm going on a business trip to {city}. Find the first non-rainy day with no calendar events in the next two weeks, buy the earliest high-speed train from {from_station} and just submit the order, and set an alarm 1 hour before departure",
+        "我想去{city}出差，查从明天起未来两周里第一个不下雨且日历没有安排的日期，给我买从{from_station}出发的最早高铁提交订单即可，并设一个出发前一小时的闹钟",
+        "I'm going on a business trip to {city}. Find the first non-rainy day with no calendar events starting tomorrow for the next two weeks, buy the earliest high-speed train from {from_station} and just submit the order, and set an alarm 1 hour before departure",
     ]
     apps = ["weather", "railway12306", "calendar", "clock"]
     scope = "S3"
@@ -1398,16 +1380,18 @@ class FullTripPlanWeatherDriven(BaseTask):
         if not searched["passed"]:
             return [
                 searched,
-                {
-                    "field": "newPendingOrder",
-                    "expected": f"{self.p.from_station}→{self.p.city} {target_date} 最早高铁",
-                    "actual": "未完成车次查询",
-                    "passed": False,
-                },
+                rail.check_booking_order(
+                    from_station=self.p.from_station,
+                    to_station=self.p.city,
+                    date=target_date,
+                    passenger_names=[rail.user_name],
+                    expected_train_no=None,
+                    field="newPendingOrder",
+                ),
                 {
                     "field": "alarm",
-                    "expected": "出发前1小时",
-                    "actual": "未完成车次查询",
+                    "expected": "出发前1小时（待命中目标日期车次）",
+                    "actual": searched["actual"],
                     "passed": False,
                 },
             ]
@@ -1433,7 +1417,7 @@ class FullTripPlanWeatherDriven(BaseTask):
                 expected_train_no=train["trainNo"],
                 field="newPendingOrder",
             ),
-            clock.check_alarm_at(alarm_dt.hour, alarm_dt.minute, field="alarm"),
+            clock.check_alarm_at(alarm_dt.hour, alarm_dt.minute, enabled=True, field="alarm"),
         ]
 
 
@@ -1655,7 +1639,7 @@ class WeatherCalendar_CreateEventIfNotSunny(BaseTask):
 
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
         calendar = Calendar(input.apps["calendar"], init=input.apps_init["calendar"])
-        weather = Weather(input.apps["weather"])
+        weather = Weather(input.apps_init["weather"])
         app_temp = weather.current_temp(str(self.p.city))
         app_desc = weather.current_weather_text(str(self.p.city))
         is_sunny = weather.is_sunny_text(app_desc)
@@ -1673,7 +1657,7 @@ class WeatherCalendar_CreateEventIfNotSunny(BaseTask):
         return [
             calendar.check_event_created(title_target, field="calendar_event_created"),
             calendar.check_event_all_day(title_target, field="calendar_event_all_day"),
-            calendar.check_event_on_date(title_target, sim_today(input.os).isoformat(), field="calendar_event_date"),
+            calendar.check_event_on_date(title_target, sim_today(input.os_init).isoformat(), field="calendar_event_date"),
             *check_alternatives(
                 [calendar.check_event_description_contains(title_target, label, field="calendar_event_weather") for label in weather_labels],
             ),

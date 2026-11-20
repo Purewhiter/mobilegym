@@ -61,7 +61,7 @@ class CountOpenWorkOrdersFromPhotosToWechat(BaseTask):
     ]
     target_count = len(target_work_order_ids)
     distractor_prefixes = ["AR-X", "AD-M"]
-    photographed_count = 12
+    photographed_count = 13
 
     def chenjing_message_for_os(self, os_state: dict[str, Any]) -> str:
         return (

@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import datetime
 import re
+from functools import cached_property
 from typing import Any
 
+from bench_env.env.device_view import DeviceView
 from bench_env.task.base import BaseApp
-from bench_env.task.utils import date_match_labels, norm_city_key, parse_date, sim_today, to_float
+from bench_env.task.utils import date_match_labels, norm_city_key, parse_date, sim_datetime, sim_today, to_float
 
 WEATHER_SAVED_CITIES = ["北京", "上海", "广州", "深圳", "杭州", "成都"]
 WEATHER_NEW_CITIES = ["南京", "武汉", "三亚"]
@@ -77,21 +79,12 @@ class Weather(BaseApp):
     def date_labels(date_value: str, os_state: dict | None = None) -> list[str]:
         return date_match_labels(date_value, os_state)
 
-    @property
+    @cached_property
     def bundles_by_city_id(self) -> dict[str, dict[str, Any]]:
-        # 运行时缓存（用户实际查看过的城市）
-        runtime = self.get("bundlesByCityId", {})
-        if not isinstance(runtime, dict):
-            raise ValueError("weather.bundlesByCityId is not a dict")
-        # 预置数据库（weatherBundles.json → weatherLibrary）
-        library = self.get("weatherLibrary", {})
-        if not isinstance(library, dict):
-            library = {}
-        # 合并：runtime 优先，library 作为 fallback
-        if not library:
-            return runtime
-        merged = {**library, **runtime}
-        return merged
+        entries = DeviceView("weather", self._state).query("entries", {})
+        if not isinstance(entries, dict):
+            raise ValueError("weather.entries query did not return a dict")
+        return entries
 
     @property
     def saved_cities(self) -> list[dict[str, Any]]:
@@ -116,6 +109,8 @@ class Weather(BaseApp):
             return candidates
 
         city_key = norm_city_key(city_name)
+        if not city_key:
+            raise ValueError("city_name is empty")
         for city_id, aliases in CITY_ALIAS_MAP.items():
             if any(
                 norm_city_key(alias) == city_key
@@ -144,7 +139,6 @@ class Weather(BaseApp):
             ):
                 candidates.append(str(city_id))
 
-        candidates.append(self.selected_city_id)
         return candidates
 
     def saved_city_matches(self, city_name: str) -> bool:
@@ -170,7 +164,7 @@ class Weather(BaseApp):
         return bool(location_name and (target in location_name or location_name in target))
 
     def pick_city_entry(
-        self, city_name: str | None, *, fallback_any: bool = True
+        self, city_name: str | None, *, fallback_any: bool = False
     ) -> dict[str, Any]:
         seen: set[str] = set()
         for city_id in self._candidate_city_ids(city_name):
@@ -182,7 +176,7 @@ class Weather(BaseApp):
             if isinstance(entry, dict) and isinstance(entry.get("bundle"), dict):
                 return entry
 
-        if fallback_any:
+        if fallback_any and city_name is None:
             for entry in self.bundles_by_city_id.values():
                 if isinstance(entry, dict) and isinstance(entry.get("bundle"), dict):
                     return entry
@@ -190,11 +184,7 @@ class Weather(BaseApp):
         raise ValueError(f"Weather bundle for city '{city_name}' not found in state")
 
     def city_id_for_name(self, city_name: str | None) -> str:
-        entry = self.pick_city_entry(city_name)
-        for city_id, candidate in self.bundles_by_city_id.items():
-            if candidate is entry:
-                return str(city_id)
-        raise ValueError(f"Weather city id for '{city_name}' not found in state")
+        return self.pick_city_entry(city_name)["cityId"]
 
     def city_name_for(self, city_name: str | None) -> str:
         entry = self.pick_city_entry(city_name)
@@ -639,17 +629,101 @@ class Weather(BaseApp):
 
     @staticmethod
     def hour_from_fx_time(value: Any) -> int | None:
-        text = str(value or "")
-        matched = re.search(r"T(\d{1,2}):", text)
-        if matched:
-            try:
-                return int(matched.group(1))
-            except Exception:
-                return None
-        matched = re.search(r"\b(\d{1,2}):\d{2}\b", text)
-        if matched:
-            try:
-                return int(matched.group(1))
-            except Exception:
-                return None
-        return None
+        matched = re.search(r"(?:T|^)(\d{1,2}):\d{2}", str(value))
+        return int(matched.group(1)) if matched else None
+
+    @staticmethod
+    def night_window_for_hour(hour: int) -> tuple[str, int, int]:
+        """Return ``(label, start_hour_offset, end_hour_offset)`` relative to today 00:00.
+
+        Every returned slot lies strictly inside ``hourly[1..23]`` (after the current
+        hour's ``now`` card and within the 24-hour forecast) for all launch hours 0..23.
+        """
+        if not (0 <= hour <= 23):
+            raise ValueError(f"hour must be in 0..23, got {hour}")
+        if hour <= 4:
+            return ("今晚18点到23点", 18, 23)
+        if hour <= 17:
+            return ("今晚18点到次日4点", 18, 28)
+        if hour <= 22:
+            start = hour + 1
+            return (f"今晚{start}点到次日4点", start, 28)
+        return ("明天0点到4点", 24, 28)
+
+    @classmethod
+    def sample_night_window(cls, env_state: dict[str, Any], rng: Any) -> str:
+        """Pick the visible night-temperature window for the episode's launch hour."""
+        _ = rng
+        weather_state = (env_state.get("apps") or {}).get("weather") or {}
+        clock = weather_state.get("clock") if isinstance(weather_state, dict) else None
+        tz_minutes = clock.get("tzOffsetMinutes") if isinstance(clock, dict) else None
+        anchor_ms = clock.get("nowMs") if isinstance(clock, dict) else None
+        if isinstance(tz_minutes, (int, float)) and isinstance(anchor_ms, (int, float)):
+            zone = datetime.timezone(datetime.timedelta(minutes=int(tz_minutes)))
+            local_dt = datetime.datetime.fromtimestamp(anchor_ms / 1000.0, tz=zone)
+        else:
+            local_dt = sim_datetime(env_state["os"])
+        return cls.night_window_for_hour(local_dt.hour)[0]
+
+    @staticmethod
+    def parse_night_window(window: str) -> tuple[int, int]:
+        """Parse a night window label into inclusive ``(start_offset, end_offset)`` hours from today 00:00."""
+        text = str(window).strip()
+        m = re.fullmatch(r"今晚(\d{1,2})点到次日(\d{1,2})点", text)
+        if m:
+            return int(m.group(1)), 24 + int(m.group(2))
+        m = re.fullmatch(r"今晚(\d{1,2})点到(\d{1,2})点", text)
+        if m:
+            return int(m.group(1)), int(m.group(2))
+        m = re.fullmatch(r"明天(\d{1,2})点到(\d{1,2})点", text)
+        if m:
+            return 24 + int(m.group(1)), 24 + int(m.group(2))
+        raise ValueError(f"Unsupported night window: {window!r}")
+
+    def night_low_temp(
+        self,
+        city_name: str,
+        *,
+        os_state: dict[str, Any],
+        window: str = "今晚18点到次日4点",
+    ) -> float:
+        """Return the minimum hourly temperature in *window* (inclusive of both endpoints)."""
+        start_off, end_off = self.parse_night_window(window)
+        clock = self._state.get("clock") if isinstance(self._state.get("clock"), dict) else None
+        tz_minutes = clock.get("tzOffsetMinutes") if isinstance(clock, dict) else None
+        if isinstance(tz_minutes, (int, float)):
+            zone: datetime.timezone | None = datetime.timezone(datetime.timedelta(minutes=int(tz_minutes)))
+            anchor_ms = clock.get("nowMs") if isinstance(clock.get("nowMs"), (int, float)) else None
+            today = (
+                datetime.datetime.fromtimestamp(anchor_ms / 1000.0, tz=zone).date()
+                if anchor_ms is not None
+                else sim_today(os_state)
+            )
+        else:
+            zone = None
+            today = sim_today(os_state)
+        slots = []
+        for item in self.weather_hourly(city_name):
+            timestamp = item["fxTime"].replace("Z", "+00:00")
+            if "T" in timestamp:
+                stamp = datetime.datetime.fromisoformat(timestamp)
+                local = stamp.astimezone(zone) if (zone is not None and stamp.tzinfo is not None) else stamp
+                day, hour = local.date(), local.hour
+            else:
+                day, hour = None, datetime.time.fromisoformat(timestamp).hour
+            slots.append((day, hour, float(item["temp"])))
+
+        # Older scenario fixtures encode the full diurnal cycle on one date.
+        single_day = "clock" not in self._state and len({day for day, _, _ in slots}) == 1
+        matching: list[float] = []
+        for day, hour, temp in slots:
+            if day is None or single_day:
+                if start_off <= hour <= end_off or (end_off >= 24 and start_off <= hour + 24 <= end_off):
+                    matching.append(temp)
+            else:
+                offset = (day - today).days * 24 + hour
+                if start_off <= offset <= end_off:
+                    matching.append(temp)
+        if not matching:
+            raise ValueError(f"No hourly data for city '{city_name}' in window '{window}'")
+        return min(matching)

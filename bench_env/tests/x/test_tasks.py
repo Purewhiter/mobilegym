@@ -366,6 +366,30 @@ class TestXAccessor:
         assert sampled["post_id"].startswith("p")
         assert calls["count"] == 1
 
+    @pytest.mark.parametrize("other_content", [
+        "GraniteShares announced distribution rates for the RTYY ETF.",
+        "Fund news: GRANITESHARES\nannounced   distribution rates for the RTYY ETF.",
+    ])
+    def test_sample_post_reference_skips_ambiguous_clues_outside_profile_rank(self, monkeypatch, other_content):
+        posts = [
+            {"id": "ambiguous", "authorId": "graniteshares", "content": "GraniteShares announced distribution rates for all YieldBOOST ETFs."},
+            {"id": "unique", "authorId": "graniteshares", "content": "Quarterly expenses are lower..."},
+            {"id": "older", "authorId": "graniteshares", "content": other_content},
+            {"id": "other_author", "authorId": "other", "content": "Quarterly expenses are lower..."},
+        ]
+        monkeypatch.setattr(X, "view_posts", lambda self: posts)
+        monkeypatch.setattr(X, "get_user_handle", lambda self, user_id: f"@{user_id}")
+        rng = random.Random(0)
+        monkeypatch.setattr(rng, "shuffle", lambda candidates: None)
+
+        sampled = X._sample_post_reference_impl(ENV_STATE, rng, profile_rank_limit=2)
+
+        assert sampled == {
+            "post_id": "unique",
+            "author_handle": "@graniteshares",
+            "post_preview": "Quarterly expenses are lower...",
+        }
+
     def test_sample_follow_target_stops_after_first_random_valid_post(self, monkeypatch):
         # 隔离掉 catalog, 让 sampler 只看到 fixture 数据
         monkeypatch.setattr(

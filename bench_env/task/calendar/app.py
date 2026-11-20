@@ -577,13 +577,34 @@ class Calendar(BaseApp):
         end_ts: int,
         *,
         field: str = "event_time",
+        require_unique: bool = False,
     ) -> dict[str, Any]:
-        event = self.find_event_by_title(title)
-        actual = None if event is None else {
-            "startTs": self.coerce_ts(event["startTs"]),
-            "endTs": self.coerce_ts(event["endTs"]),
-        }
-        passed = event is not None and actual == {"startTs": start_ts, "endTs": end_ts}
+        matched = [
+            ev for ev in self.events
+            if self._match_title(ev["title"], title)
+        ]
+        event = matched[0] if matched else None
+        actual: Any
+        if event is None:
+            actual = None
+        elif require_unique and len(matched) > 1:
+            actual = {
+                "count": len(matched),
+                "events": [
+                    {"startTs": self.coerce_ts(ev["startTs"]), "endTs": self.coerce_ts(ev["endTs"])}
+                    for ev in matched
+                ],
+            }
+        else:
+            actual = {
+                "startTs": self.coerce_ts(event["startTs"]),
+                "endTs": self.coerce_ts(event["endTs"]),
+            }
+        passed = (
+            event is not None
+            and (not require_unique or len(matched) == 1)
+            and actual == {"startTs": start_ts, "endTs": end_ts}
+        )
         return {
             "field": field,
             "expected": {"startTs": start_ts, "endTs": end_ts},
@@ -601,14 +622,36 @@ class Calendar(BaseApp):
             "passed": event is not None and actual == event_type,
         }
 
+    @staticmethod
+    def event_reminders(event: dict[str, Any]) -> list[int]:
+        primary = event.get("reminderMinutesBefore")
+        if primary is None:
+            return []
+        reminders = [int(primary)]
+        extra = event.get("additionalReminderMinutesBefore")
+        if isinstance(extra, list):
+            for item in extra:
+                if item is not None:
+                    reminders.append(int(item))
+        return reminders
+
     def check_event_reminder(self, title: str, reminder_minutes: int | None, *, field: str = "event_reminder") -> dict[str, Any]:
         event = self.find_event_by_title(title)
-        actual = None if event is None else event.get("reminderMinutesBefore")
+        if event is None:
+            return {
+                "field": field,
+                "expected": reminder_minutes,
+                "actual": None,
+                "passed": False,
+            }
+        reminders = self.event_reminders(event)
+        passed = len(reminders) == 0 if reminder_minutes is None else int(reminder_minutes) in reminders
+        actual: Any = reminders if len(reminders) > 1 else event.get("reminderMinutesBefore")
         return {
             "field": field,
             "expected": reminder_minutes,
             "actual": actual,
-            "passed": event is not None and actual == reminder_minutes,
+            "passed": passed,
         }
 
     def check_event_all_day(self, title: str, *, field: str = "event_all_day") -> dict[str, Any]:
@@ -715,15 +758,17 @@ class Calendar(BaseApp):
                 "passed": False,
             }
         est = self.coerce_ts(ev["startTs"])
+        reminders = self.event_reminders(ev)
         cal_ok = (
             isinstance(est, int)
             and abs(est - int(target_start_ms)) <= int(tolerance_ms)
-            and ev["alarmEnabled"] is alarm_enabled
-            and int(ev["reminderMinutesBefore"]) == int(reminder_minutes_before)
+            and ev.get("alarmEnabled") is alarm_enabled
+            and int(reminder_minutes_before) in reminders
         )
         cal_actual = {
-            "alarmEnabled": ev["alarmEnabled"],
-            "reminder": ev["reminderMinutesBefore"],
+            "alarmEnabled": ev.get("alarmEnabled"),
+            "reminder": ev.get("reminderMinutesBefore"),
+            "reminders": reminders,
             "startTs": ev["startTs"],
         }
         return {

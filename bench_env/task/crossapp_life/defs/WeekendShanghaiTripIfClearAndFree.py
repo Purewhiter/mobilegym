@@ -76,7 +76,7 @@ class WeekendShanghaiTripIfClearAndFree(BaseTask):
         weather_day = weather.daily_by_date("成都", target_date)
         is_rainy = Weather.is_raining_text(str(weather_day.get("textDay") or "")) or \
                    Weather.is_raining_text(str(weather_day.get("textNight") or ""))
-        has_conflict = calendar.init.count_events_on_date(next_sat) > 0
+        has_conflict = calendar.init.event_blocks_slot_on_date(next_sat, 0, 0, slot_duration_minutes=12 * 60)
         if is_rainy or has_conflict:
             # 条件不满足：模板没有要求通知，只应停在查询结果，不新增输出产物。
             return [
@@ -97,7 +97,7 @@ class WeekendShanghaiTripIfClearAndFree(BaseTask):
             notes.check_note_with_title_contains(
                 "周末成都计划", str(train["trainNo"]), field="memo_train",
             ),
-            clock.check_alarm_at(alarm_dt.hour, alarm_dt.minute, field="alarm"),
+            clock.check_alarm_at(alarm_dt.hour, alarm_dt.minute, enabled=True, field="alarm"),
             wechat.check_new_sent_contains(self.p.contact, field="wechat_ask"),
         ]
 

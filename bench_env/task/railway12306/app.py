@@ -12,8 +12,10 @@ from pathlib import Path
 import re
 from typing import Any, List, Literal, Optional
 
+from bench_env.env.device_view import DeviceView
 from bench_env.task.base import BaseApp
 from bench_env.task.contacts.app import Contacts
+from bench_env.task.judge import JudgeInput
 from bench_env.task.utils import sim_datetime, sim_today
 
 
@@ -372,7 +374,7 @@ def _catalog_route_candidates(
             "startTime": str(item["startTime"]),
             "arriveTime": str(item["arriveTime"]),
             "lishi": str(item["lishi"]),
-            "availability": dict(item.get("availability") or {}),
+            "availability": dict(item["availability"]),
         })
     return tuple(candidates)
 
@@ -728,8 +730,8 @@ class Railway12306(BaseApp):
         )
 
     @staticmethod
-    def sample_bookable_trip(env_state: dict[str, Any], rng) -> dict[str, str]:
-        candidates = Railway12306.list_bookable_trips(
+    def _hot_bookable_trips(env_state: dict[str, Any]) -> list[dict[str, str]]:
+        return Railway12306.list_bookable_trips(
             env_state,
             routes=HOT_ROUTE_CHOICES,
             date_range_days=(1, 14),
@@ -737,9 +739,65 @@ class Railway12306(BaseApp):
             schedule_prefs=["earliest", "latest"],
             only_high_speed=True,
         )
+
+    @staticmethod
+    def sample_bookable_trip(env_state: dict[str, Any], rng) -> dict[str, str]:
+        candidates = Railway12306._hot_bookable_trips(env_state)
         if not candidates:
             raise RuntimeError("No bookable trip in HOT_ROUTE_CHOICES × 14 days")
         return rng.choice(candidates)
+
+    @staticmethod
+    def sample_two_passenger_trip(env_state: dict[str, Any], rng) -> dict[str, str]:
+        eligible = {
+            (origin, destination, seat_type)
+            for origin, destination in HOT_ROUTE_CHOICES
+            for seat_type in ("商务", "一等", "二等")
+            if len({
+                row["trainCode"] for row in _catalog_route_candidates(origin, destination, True)
+                if _SEAT_TYPE_TO_KEY[seat_type] in row["availability"]
+            }) >= 2
+        }
+        return rng.choice([
+            trip for trip in Railway12306._hot_bookable_trips(env_state)
+            if (trip["from_station"], trip["to_station"], trip["seat_type"]) in eligible
+        ])
+
+    @staticmethod
+    def build_two_passenger_seat_inventory(
+        env_state: dict[str, Any], *, from_station: str, to_station: str,
+        date: str, schedule_pref: str, seat_type: str,
+    ) -> dict[str, int]:
+        seat_key = _SEAT_TYPE_TO_KEY[seat_type]
+        rows = [
+            row for row in _catalog_route_candidates(from_station, to_station, True)
+            if seat_key in row["availability"]
+        ]
+        first = Railway12306._pick_catalog_train(rows, schedule_pref)
+        if first is None:
+            raise ValueError(f"No G-trains with {seat_type} on {from_station}–{to_station}")
+        second = Railway12306._pick_catalog_train(
+            [row for row in rows if row["trainCode"] != first["trainCode"]], schedule_pref,
+        )
+        if second is None:
+            raise ValueError(f"Two distinct G-trains required on {from_station}–{to_station}")
+
+        # Use the same inventory generation date as the device, including at local midnight.
+        railway = env_state["apps"]["railway12306"]
+        today = railway["clock"]["today"] if "clock" in railway else sim_today(env_state["os"]).isoformat()
+        inventory = {}
+        for row in rows:
+            code, origin, destination = row["trainCode"], row["fromCode"], row["toCode"]
+            key = f"{date}|{code}|{origin}|{destination}|{seat_key}"
+            if code == first["trainCode"]:
+                inventory[key] = 1
+            elif code == second["trainCode"]:
+                count = _generate_seat_count_for_today(
+                    row["availability"][seat_key], code, origin, destination, date, seat_key, today,
+                )
+                if count != -1 and count < 2:
+                    inventory[key] = 8
+        return inventory
 
     @staticmethod
     def sample_my_ticket_date(env_state: dict[str, Any], rng) -> str:
@@ -1004,6 +1062,7 @@ class Railway12306(BaseApp):
         to_station: str,
         *,
         only_high_speed: bool = False,
+        trains_override: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         """直达车次中按路线过滤的结果（城市级模糊匹配）。
 
@@ -1011,9 +1070,9 @@ class Railway12306(BaseApp):
         - "杭州东" 不匹配 "杭州南"（具体站名要精确）
         """
         trains = [
-            t for t in self.direct_trains
-            if self._station_matches(from_station, str(t.get("fromStation", "")))
-            and self._station_matches(to_station, str(t.get("toStation", "")))
+            t for t in (self.direct_trains if trains_override is None else trains_override)
+            if self._station_matches(from_station, str(t["fromStation"]))
+            and self._station_matches(to_station, str(t["toStation"]))
         ]
         if only_high_speed:
             trains = [t for t in trains if self.is_high_speed_train(t)]
@@ -1023,6 +1082,7 @@ class Railway12306(BaseApp):
     def has_sellable_seat(
         train: dict[str, Any],
         seat_type: str | None = None,
+        *, min_count: int = 1,
     ) -> bool:
         """车次是否有可售席别（候补不算）。
 
@@ -1035,11 +1095,11 @@ class Railway12306(BaseApp):
           - ``0``     → 售罄（前端可能同时置 ``canWaitlist=true`` 表示可候补，此处一律不算可售）
           - ``-1``    → 候补（trainService fallback 路径遗留编码，同样不算可售）
         """
-        for seat in train.get("seats") or []:
-            if seat_type is not None and str(seat.get("type")) != seat_type:
+        for seat in train["seats"]:
+            if seat_type is not None and str(seat["type"]) != seat_type:
                 continue
-            count = seat.get("count")
-            if count is None or count > 0:
+            count = seat["count"]
+            if count is None or count >= min_count:
                 return True
         return False
 
@@ -1050,17 +1110,20 @@ class Railway12306(BaseApp):
         from_station: str,
         to_station: str,
         only_high_speed: bool = False,
+        seat_type: str | None = None,
+        min_count: int = 1,
+        trains_override: list[dict[str, Any]] | None = None,
     ) -> Optional[dict[str, Any]]:
-        """按路线过滤 + 排除整列售罄后，按 preference 挑一个车次。
+        """Rank only trains with enough tickets in the requested class.
 
         Returns None when no trains match (route/high-speed filter 过滤后为空，
         或整列售罄后为空)。调用方可用 has_searched() 区分"没查"和"查了但无匹配"。
         """
         trains = [
             t for t in self.trains_for_route(
-                from_station, to_station, only_high_speed=only_high_speed,
+                from_station, to_station, only_high_speed=only_high_speed, trains_override=trains_override,
             )
-            if self.has_sellable_seat(t)
+            if self.has_sellable_seat(t, seat_type=seat_type, min_count=min_count)
         ]
         if not trains:
             return None
@@ -1139,6 +1202,18 @@ class Railway12306(BaseApp):
             return None
         return min(prices)
 
+    @classmethod
+    def for_booking(cls, input: JudgeInput) -> Railway12306:
+        initial = input.apps_init["railway12306"]
+        if "seatInventory" in initial and "clock" not in initial:
+            # Older injected inventories use the episode's initial OS clock.
+            instant = sim_datetime(input.os_init)
+            initial = {**initial, "clock": {
+                "today": instant.date().isoformat(),
+                "nowHHmm": instant.strftime("%H:%M"),
+            }}
+        return cls(input.apps["railway12306"], init=initial)
+
     def inspect_booking_target(
         self,
         *,
@@ -1148,6 +1223,7 @@ class Railway12306(BaseApp):
         schedule_pref: QueryPreference,
         seat_type: str,
         only_high_speed: bool = True,
+        min_count: int = 1,
     ) -> tuple[BookingTargetStatus, Optional[dict[str, Any]]]:
         """Summarize booking availability for a task target.
 
@@ -1161,18 +1237,19 @@ class Railway12306(BaseApp):
         ):
             return "not_ready", None
 
+        trains = None
+        if isinstance(self._init_state, dict) and ("clock" in self._init_state or "seatInventory" in self._init_state):
+            trains = DeviceView("railway12306", self._init_state).query(
+                "directTrains", {"from": from_station, "to": to_station, "date": date},
+            )
         target_train = self.pick_train_for_route_strict(
             schedule_pref,
             from_station=from_station,
             to_station=to_station,
             only_high_speed=only_high_speed,
+            seat_type=seat_type, min_count=min_count, trains_override=trains,
         )
-        if target_train is None:
-            return "no_ticket", None
-
-        if self.has_sellable_seat(target_train, seat_type=seat_type):
-            return "bookable", target_train
-        return "no_ticket", target_train
+        return ("bookable", target_train) if target_train is not None else ("no_ticket", None)
 
     def inspect_any_booking_target(
         self,
@@ -1516,6 +1593,7 @@ class Railway12306(BaseApp):
         date: str,
         passenger_names: list[str],
         expected_train_no: str | None = None,
+        booking_target: tuple[BookingTargetStatus, dict[str, Any] | None] | None = None,
         seat_type: str | None = None,
         field: str = "newPendingOrder",
     ) -> dict[str, Any]:
@@ -1524,6 +1602,12 @@ class Railway12306(BaseApp):
         返回单条 check：expected 写期望订单摘要，actual 写实际订单摘要（或"未创建新订单"），
         让日志一眼能看出买对了还是哪里不对。
         """
+        if booking_target is not None:
+            status, train = booking_target
+            if train is None:
+                return {"field": field, "expected": "bookable", "actual": status, "passed": False}
+            expected_train_no = train["trainNo"]
+
         new_pending = self.new_pending_orders()
 
         expected_parts = [f"{from_station}→{to_station}", date]

@@ -290,7 +290,7 @@ class Clock(BaseApp):
         return None
 
     def find_alarm_at(
-        self, hour: int, minute: int, *, note: str | None = None
+        self, hour: int, minute: int, *, note: str | None = None, enabled: bool | None = None,
     ) -> dict[str, Any] | None:
         for alarm in self.alarms:
             alarm_hour = alarm.get("hour")
@@ -303,6 +303,8 @@ class Clock(BaseApp):
                 continue
             if note is not None and norm(str(alarm.get("note") or "")) != norm(note):
                 continue
+            if enabled is not None and alarm["enabled"] is not enabled:
+                continue
             return alarm
         return None
 
@@ -312,18 +314,24 @@ class Clock(BaseApp):
         minute: int,
         *,
         note: str | None = None,
+        enabled: bool | None = None,
         field: str = "alarm",
     ) -> dict[str, Any]:
-        alarm = self.find_alarm_at(hour, minute, note=note)
+        alarm = self.find_alarm_at(hour, minute, note=note, enabled=enabled)
         expected: dict[str, Any] = {"time": format_hhmm(hour, minute)}
         if note is not None:
             expected["note"] = note
+        if enabled is not None:
+            expected["enabled"] = enabled
+        observed = alarm if alarm is not None or enabled is None else self.find_alarm_at(hour, minute, note=note)
         actual = None
-        if alarm is not None:
+        if observed is not None:
             actual = {
-                "time": format_hhmm(int(alarm["hour"]), int(alarm["minute"])),
-                "note": str(alarm.get("note") or ""),
+                "time": format_hhmm(int(observed["hour"]), int(observed["minute"])),
+                "note": str(observed.get("note") or ""),
             }
+            if enabled is not None:
+                actual["enabled"] = observed["enabled"]
         return {
             "field": field,
             "expected": expected,

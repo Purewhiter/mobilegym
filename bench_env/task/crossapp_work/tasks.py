@@ -34,6 +34,7 @@ from bench_env.task.base import BaseTask
 from bench_env.task.calendar.app import CALENDAR_EVENT_CHANGES, Calendar
 from bench_env.task.clock.app import CLOCK_ALARM_CHANGES, Clock
 from bench_env.task.common_tasks import AnswerTask
+from bench_env.task.contacts.app import CONTACTS_SEARCH_CHANGES
 from bench_env.task.judge import JudgeInput
 from bench_env.task.map.app import MAP_SEARCH_CHANGES, PLACE_PARAM, Map
 from bench_env.task.notes.app import NOTES_CREATE_CHANGES, Notes
@@ -44,7 +45,7 @@ from bench_env.task.tencent_meeting.app import (
     TENCENT_MEETING_SCHEDULED_TOPIC_PARAM,
 )
 from bench_env.task.utils import now_ms, parse_date as _parse_date, parse_duration_to_minutes, sim_today, tomorrow_ymd
-from bench_env.task.weather.app import Weather
+from bench_env.task.weather.app import WEATHER_QUERY_CHANGES, Weather
 from bench_env.task.wechat.app import WECHAT_CONTACT_PARAM, WECHAT_SEND_CHANGES, Wechat
 
 
@@ -230,10 +231,8 @@ class WeatherConditionalCancelMeeting(BaseTask):
     expected_changes = [
         "tencent_meeting.scheduledMeetings",
         "tencent_meeting.currentScheduledMeeting",
-        "weather.bundlesByCityId",
-        "weather.selectedCityId",
         "clock.alarms",
-    ]
+    ] + WEATHER_QUERY_CHANGES
 
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
         w = Weather(input.apps["weather"])
@@ -287,7 +286,7 @@ class MeetingJoinAndNotifySms(BaseTask):
         "tencent_meeting.activeMeeting",
         "tencent_meeting.currentScheduledMeeting",
         "os.providers.sms",
-    ]
+    ] + CONTACTS_SEARCH_CHANGES
 
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
         tm = TencentMeeting(input.apps["tencent_meeting"])
