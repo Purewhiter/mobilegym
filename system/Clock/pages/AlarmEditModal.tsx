@@ -20,7 +20,7 @@ export const AlarmEditModal: React.FC<{
   const [minute, setMinute] = useState(alarm.minute);
   const now = getDate();
   const tempAlarm: Alarm = { ...alarm, hour, minute };
-  const countdownText = formatCountdownText(getNextTrigger(tempAlarm, now), now.getTime(), s.alarm_rings_in_hours_infix, s.alarm_rings_in_minutes_suffix);
+  const countdownText = formatCountdownText(getNextTrigger(tempAlarm, now), now.getTime(), s);
 
   const handleDone = () => {
     onSave({ ...alarm, hour, minute });

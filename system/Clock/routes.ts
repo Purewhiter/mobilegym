@@ -5,9 +5,23 @@ export const routes = defineRoutes({
   home: { path: '/', description: '时钟根路由' },
   alarm: {
     path: '/alarm',
-    search: { sheet: ['edit', 'editor', 'repeat'], mode: ['select'] },
+    search: {
+      sheet: ['edit', 'editor', 'repeat', 'custom', 'shift'],
+      mode: ['select'],
+      shiftPicker: ['cycle', 'start', 'day'],
+    },
     description: '闹钟页',
-    states: { 'sheet=edit': '快速编辑闹钟', 'sheet=editor': '闹钟设置', 'sheet=repeat': '重复方式', 'mode=select': '多选闹钟' },
+    states: {
+      'sheet=edit': '快速编辑闹钟',
+      'sheet=editor': '闹钟设置',
+      'sheet=repeat': '重复方式',
+      'sheet=custom': '自定义重复',
+      'sheet=shift': '轮班制',
+      'sheet=shift&shiftPicker=cycle': '轮班周期',
+      'sheet=shift&shiftPicker=start': '轮班开始日',
+      'sheet=shift&shiftPicker=day': '轮班每日时间',
+      'mode=select': '多选闹钟',
+    },
   },
   world: {
     path: '/world',

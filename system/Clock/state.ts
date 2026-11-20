@@ -12,7 +12,7 @@ import { createDeviceAppStore } from '../../os/device/deviceStore';
 import * as TimeService from '../../os/TimeService';
 import { CLOCK_CONFIG } from './data';
 import type { Alarm, WorldCity } from './types';
-import { getNextTrigger } from './utils';
+import { alarmWeekdayMask, getAlarmTime, getNextTrigger } from './utils';
 
 // ---- Types ----
 
@@ -135,24 +135,27 @@ function alarmRepeatToMode(repeat: Alarm['repeat']): AlarmRepeatMode {
   }
 }
 
-function alarmToAlarmClockInfo(alarm: Alarm): AlarmClockInfo {
+function alarmToAlarmClockInfo(alarm: Alarm, triggerAtMs: number): AlarmClockInfo {
   return {
     id: alarm.id,
     ownerPackage: CLOCK_PACKAGE_NAME,
-    hour: alarm.hour,
-    minute: alarm.minute,
+    ...getAlarmTime(alarm, triggerAtMs),
     label: alarm.note ?? '',
     repeat: alarmRepeatToMode(alarm.repeat),
-    triggerAtMs: getNextTrigger(alarm, TimeService.getDate()),
+    ...(alarm.repeat === 'custom' ? { daysOfWeekMask: alarmWeekdayMask(alarm.daysOfWeek) } : {}),
+    triggerAtMs,
   };
 }
 
 function publishAlarmsToManager(alarms: Alarm[]): void {
-  const enabled = alarms.filter((a) => a.enabled);
-  AlarmManagerService.setAlarmClocksFor(
-    CLOCK_PACKAGE_NAME,
-    enabled.map(alarmToAlarmClockInfo),
-  );
+  const now = TimeService.getDate();
+  const published: AlarmClockInfo[] = [];
+  for (const alarm of alarms) {
+    if (!alarm.enabled) continue;
+    const triggerAtMs = getNextTrigger(alarm, now);
+    if (triggerAtMs !== null) published.push(alarmToAlarmClockInfo(alarm, triggerAtMs));
+  }
+  AlarmManagerService.setAlarmClocksFor(CLOCK_PACKAGE_NAME, published);
 }
 
 function republishCurrentAlarms(): void {

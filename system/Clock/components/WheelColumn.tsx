@@ -1,13 +1,10 @@
 import React, { useEffect, useRef } from 'react';
+import { registerSimulatedScroll } from '@/os/simInput';
 import { dimens } from '../res/dimens';
 import { pad2 } from '../utils';
 
 const PREPEND_WHEEL = 3;
-/**
- * How long scrolling must stay quiet (real ms) before the wheel snaps to a
- * whole item. Scroll events during a drag or fling arrive every frame, and
- * __SIM_INPUT__.swipe's scroll steps and inertia tail are well under this apart.
- */
+/** Quiet period for browser-driven scrolling without an explicit end signal. */
 const SNAP_SETTLE_MS = 150;
 
 export const WheelColumn: React.FC<{
@@ -44,6 +41,7 @@ export const WheelColumn: React.FC<{
     if (!el) return;
     let raf = 0;
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    let simulatedScroll = false;
 
     const readIndex = () => {
       const s = latest.current;
@@ -79,8 +77,8 @@ export const WheelColumn: React.FC<{
       if (next !== s.value) s.onChange(next);
       const target = idx * s.itemHeight;
       if (Math.abs(el.scrollTop - target) > 0.5) {
-        selfTopRef.current = target;
         el.scrollTop = target;
+        selfTopRef.current = el.scrollTop;
       }
     };
     const scheduleSettle = () => {
@@ -89,6 +87,7 @@ export const WheelColumn: React.FC<{
     };
 
     const onScroll = () => {
+      if (simulatedScroll) return;
       const selfTop = selfTopRef.current;
       selfTopRef.current = null;
       if (selfTop !== null && !pressedRef.current && Math.abs(el.scrollTop - selfTop) <= 0.5) return;
@@ -102,14 +101,33 @@ export const WheelColumn: React.FC<{
     };
     const onPressEnd = () => {
       pressedRef.current = false;
-      scheduleSettle();
+      if (!simulatedScroll) scheduleSettle();
     };
 
+    const unregister = registerSimulatedScroll(el, {
+      onStart: () => {
+        simulatedScroll = true;
+        scrollingRef.current = true;
+        if (settleTimer !== null) clearTimeout(settleTimer);
+        settleTimer = null;
+        cancelAnimationFrame(raf);
+      },
+      // Recenter a wrapped wheel before the next delta can hit the DOM's end.
+      onStep: follow,
+      onEnd: () => {
+        simulatedScroll = false;
+        pressedRef.current = false;
+        settle();
+        // Ignore any browser scroll event still queued from the final delta.
+        selfTopRef.current = el.scrollTop;
+      },
+    });
     el.addEventListener('scroll', onScroll);
     el.addEventListener('pointerdown', onPressStart);
     el.addEventListener('pointerup', onPressEnd);
     el.addEventListener('pointercancel', onPressEnd);
     return () => {
+      unregister();
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('pointerdown', onPressStart);
       el.removeEventListener('pointerup', onPressEnd);
@@ -138,7 +156,7 @@ export const WheelColumn: React.FC<{
   const sizeClass = large ? 'w-(--app-wheel-width-large) h-(--app-wheel-height-large)' : medium ? 'w-(--app-wheel-width-medium) h-(--app-wheel-height-medium)' : 'w-(--app-wheel-width-small) h-(--app-wheel-height-small)';
 
   return (
-    <div className={`overflow-y-scroll no-scrollbar ${sizeClass}`} ref={containerRef}>
+    <div className={`overflow-y-scroll no-scrollbar ${sizeClass}`} ref={containerRef} data-scroll-container="clock-wheel" data-scroll-direction="vertical">
       <div style={{ height: padHeight }} />
       {displayOptions.map((option, index) => (
         <div

@@ -3,13 +3,14 @@ import type { Alarm } from '../types';
 import { strings } from '../res/strings';
 import { stringsEn } from '../res/strings.en';
 import { useAppStrings } from '../../../os/useAppStrings';
-import { getDate } from '../../../os/TimeService';
+import { useClockDate } from '../../../os/useSystemTime';
+import { ALARM_HOURS, ALARM_MINUTES } from '../constants';
 import { CLOCK_CONFIG } from '../data';
 import { IcClose, IcCheck, IcNavForward } from '../res/icons';
 import { Switch } from '../components/Switch';
 import { WheelColumn } from '../components/WheelColumn';
 import { useClockGestures } from '../hooks/useClockGestures';
-import { formatCountdownText, getNextTrigger, getRepeatLabel } from '../utils';
+import { formatAlarmTime, formatCountdownText, getAlarmRepeatSummary, getNextTrigger } from '../utils';
 
 export const AlarmEditorSheet: React.FC<{
   alarm: Alarm;
@@ -17,20 +18,17 @@ export const AlarmEditorSheet: React.FC<{
   onClose: () => void;
   /** System back for the backdrop and close button (onClose stays for drag-dismiss). */
   closeBind: React.HTMLAttributes<HTMLElement>;
+  onChange: (changes: Partial<Alarm>) => void;
   onSave: (alarm: Alarm) => void;
+  shiftBind: React.HTMLAttributes<HTMLElement>;
   repeatBind: React.HTMLAttributes<HTMLElement>;
-}> = ({ alarm, isEdit = false, onClose, closeBind, onSave, repeatBind }) => {
+}> = ({ alarm, isEdit = false, onClose, closeBind, onChange, onSave, shiftBind, repeatBind }) => {
   const s = useAppStrings(strings, stringsEn);
   const { bindTap } = useClockGestures();
-  const [hour, setHour] = useState(alarm.hour);
-  const [minute, setMinute] = useState(alarm.minute);
-  const [vibrate, setVibrate] = useState(alarm.vibrate ?? true);
-  const [autoDelete, setAutoDelete] = useState(alarm.autoDelete ?? false);
-  const [note, setNote] = useState(alarm.note ?? '');
-
-  const now = getDate();
-  const tempAlarm: Alarm = { ...alarm, hour, minute };
-  const countdownText = formatCountdownText(getNextTrigger(tempAlarm, now), now.getTime(), s.alarm_rings_in_hours_infix, s.alarm_rings_in_minutes_suffix);
+  const now = useClockDate();
+  const trigger = getNextTrigger(alarm, now);
+  const countdownText = formatCountdownText(trigger, now.getTime(), s);
+  const shift = alarm.repeat === 'shift' ? alarm.shift : undefined;
 
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -87,24 +85,41 @@ export const AlarmEditorSheet: React.FC<{
           </div>
           <button
             className="w-10 h-10 flex items-center justify-center text-black shrink-0"
+            aria-label={s.alarm_done}
+            disabled={trigger === null}
             {...bindTap({ kind: 'action', id: 'clock.alarm.save' }, {
-              onTrigger: () => onSave({ ...alarm, hour, minute, note, vibrate, autoDelete }),
+              onTrigger: () => onSave(alarm),
             })}
           >
             <IcCheck size={26} />
           </button>
         </div>
-        <div className="shrink-0 flex items-center justify-center gap-6 pt-2">
+        {alarm.repeat !== 'shift' && <div className="shrink-0 flex items-center justify-center gap-6 pt-2">
           <div className="flex flex-col items-center">
             <span className="text-[16px] text-app-text-muted mb-2">{s.alarm_hour_label}</span>
-            <WheelColumn value={hour} options={Array.from({ length: 24 }, (_, i) => i)} onChange={setHour} medium wrap />
+            <WheelColumn value={alarm.hour} options={ALARM_HOURS} onChange={hour => onChange({ hour })} medium wrap />
           </div>
           <div className="flex flex-col items-center">
             <span className="text-[16px] text-app-text-muted mb-2">{s.alarm_minute_label}</span>
-            <WheelColumn value={minute} options={Array.from({ length: 60 }, (_, i) => i)} onChange={setMinute} medium wrap />
+            <WheelColumn value={alarm.minute} options={ALARM_MINUTES} onChange={minute => onChange({ minute })} medium wrap />
           </div>
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pt-6">
+        </div>}
+        <div data-scroll-container="clock-alarm-editor" data-scroll-direction="vertical" className="flex-1 min-h-0 overflow-y-auto no-scrollbar pt-6">
+          {shift && (
+            <button type="button" {...shiftBind} className="bg-app-surface rounded-2xl px-4 py-4 mb-3 w-full text-left">
+              <span className="flex items-center justify-between gap-3 mb-1">
+                <span className="text-[16px] font-medium">{s.alarm_shift}</span>
+                <span className="text-app-text-muted flex items-center gap-2">
+                  {shift.startDate}
+                  <IcNavForward size={18} />
+                </span>
+              </span>
+              <span className="text-app-text-muted text-[14px]">
+                {shift.days.map(day => day ? formatAlarmTime(day.hour, day.minute) : s.alarm_shift_rest)
+                  .join(s.alarm_weekday_separator)}
+              </span>
+            </button>
+          )}
           <div className="bg-app-surface rounded-2xl overflow-hidden mb-3">
             <div className="px-4 py-5 flex items-center justify-between">
               <span className="text-[16px] text-black">{s.alarm_ringtone}</span>
@@ -116,30 +131,30 @@ export const AlarmEditorSheet: React.FC<{
             >
               <span className="text-[16px] text-black">{s.alarm_repeat}</span>
               <div className="flex items-center gap-2 text-gray-400 text-[16px]">
-                <span>{getRepeatLabel(alarm.repeat, s)}</span>
+                <span>{getAlarmRepeatSummary(alarm, s)}</span>
                 <IcNavForward size={18} />
               </div>
             </button>
             <div className="px-4 py-5 flex items-center justify-between">
               <span className="text-[16px] text-black">{s.alarm_vibrate}</span>
               <Switch
-                value={vibrate}
-                bind={bindTap({ kind: 'action', id: 'clock.alarm.vibrate.toggle' }, { onTrigger: () => setVibrate(v => !v) })}
+                value={alarm.vibrate ?? true}
+                bind={bindTap({ kind: 'action', id: 'clock.alarm.vibrate.toggle' }, { onTrigger: () => onChange({ vibrate: !(alarm.vibrate ?? true) }) })}
               />
             </div>
-            <div className="px-4 py-5 flex items-center justify-between">
+            {alarm.repeat !== 'custom' && alarm.repeat !== 'shift' && <div className="px-4 py-5 flex items-center justify-between">
               <span className="text-[16px] text-black">{s.alarm_auto_delete}</span>
               <Switch
-                value={autoDelete}
-                bind={bindTap({ kind: 'action', id: 'clock.alarm.autoDelete.toggle' }, { onTrigger: () => setAutoDelete(v => !v) })}
+                value={alarm.autoDelete ?? false}
+                bind={bindTap({ kind: 'action', id: 'clock.alarm.autoDelete.toggle' }, { onTrigger: () => onChange({ autoDelete: !alarm.autoDelete }) })}
               />
-            </div>
+            </div>}
           </div>
           <div className="bg-app-surface rounded-2xl px-4 py-5 flex items-center justify-between">
             <span className="text-[16px] text-black">{s.alarm_note}</span>
             <input
-              value={note}
-              onChange={e => setNote(e.target.value)}
+              value={alarm.note ?? ''}
+              onChange={e => onChange({ note: e.target.value })}
               placeholder={s.alarm_note_placeholder}
               className="bg-transparent text-right text-[16px] text-app-text-muted placeholder:text-gray-300 outline-none w-40"
             />

@@ -275,3 +275,51 @@ async def test_positive(env: MobileGymEnv, name: str, task_factory: Callable[[],
 async def test_negative_noop(env: MobileGymEnv, name: str, task_factory: Callable[[], BaseTask], _driver: Driver) -> None:
     result = await _run(env, task_factory(), _noop, answer="")
     assert not result.success, f"[{name}] noop negative unexpectedly passed:\n{_format(result)}"
+
+
+async def _swipe_alarm_minute(env: MobileGymEnv, minute: int, tail_gap_ms: float) -> int:
+    await env.reset(app_ids=["clock"])
+    await env.page.evaluate(
+        "minute => window.__SIM_TIME__.setSimulatedTime(`2026-11-20 07:${minute}:05`, false)",
+        minute,
+    )
+    await env.open_app("clock", wait_stable=True)
+    add = env.page.locator("[data-trigger='nav.alarm'][data-trigger-params*='\"sheet\":\"editor\"']")
+    await add.evaluate("button => button.click()")
+    wheel = env.page.locator('[data-scroll-container="clock-wheel"]:visible').nth(1)
+    assert await wheel.locator(".font-medium").first.inner_text() == str(minute)
+    initial_ids = {alarm["id"] for alarm in (await _read_clock_state(env))["alarms"]}
+
+    await wheel.evaluate(
+        """async (wheel, tailGapMs) => {
+            const timer = window.setTimeout;
+            window.setTimeout = (callback, delay, ...args) =>
+                timer.call(window, callback, delay === 56.25 ? tailGapMs : delay, ...args);
+            try {
+                const rect = wheel.getBoundingClientRect();
+                const row = wheel.children[1].getBoundingClientRect().height;
+                const x = rect.x + rect.width / 2;
+                await window.__SIM_INPUT__.swipe(
+                    {x, y: rect.y + 3.75 * row}, {x, y: rect.y + 0.25 * row}, {ms: 400}
+                );
+            } finally {
+                window.setTimeout = timer;
+            }
+            await window.__SIM__.waitForIdle();
+        }""",
+        tail_gap_ms,
+    )
+    await env.page.locator('[data-action="clock.alarm.save"]:visible').evaluate("button => button.click()")
+
+    state = await env.get_final_state(required_apps=["clock"])
+    [alarm] = [alarm for alarm in state["apps"]["clock"]["alarms"] if alarm["id"] not in initial_ids]
+    assert alarm["hour"] == 7
+    return alarm["minute"]
+
+
+@pytest.mark.parametrize("minute", [15, 57])
+async def test_alarm_wheel_snaps_after_the_full_swipe(env: MobileGymEnv, minute: int) -> None:
+    regular = await _swipe_alarm_minute(env, minute, 56.25)
+    delayed = await _swipe_alarm_minute(env, minute, 220)
+    assert (regular - minute) % 60 in (5, 6)
+    assert delayed == regular

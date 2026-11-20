@@ -21,6 +21,7 @@ import { TabBar, type TabKey } from './components/TabBar';
 import { AlarmEditModal } from './pages/AlarmEditModal';
 import { AlarmEditorSheet } from './pages/AlarmEditorSheet';
 import { AlarmPage } from './pages/AlarmPage';
+import { CustomRepeatSheet, ShiftRepeatSheet } from './pages/AlarmScheduleSheet';
 import { CitySelectorPage } from './pages/CitySelectorPage';
 import { RepeatSelectorSheet } from './pages/RepeatSelectorSheet';
 import { StopwatchPage } from './pages/StopwatchPage';
@@ -29,6 +30,7 @@ import { WorldClockPage } from './pages/WorldClockPage';
 import { CLOCK_CONFIG } from './data';
 import { base36, nextStream } from '../../os/RandomService';
 import { routes } from './routes';
+import { getAlarmTime, getNextTrigger } from './utils';
 
 const ClockShell: React.FC = () => {
   const s = useAppStrings(strings, stringsEn);
@@ -45,12 +47,12 @@ const ClockShell: React.FC = () => {
   const addCity = useClockStore(st => st.addCity);
   const removeCities = useClockStore(st => st.removeCities);
 
-  // Sheets live in the URL (?sheet=edit|editor|repeat on /alarm, ?sheet=city on /world): back closes them.
+  // Sheets live in the URL so system Back can close each level of alarm settings.
   const sheetParams = new URLSearchParams(location.search);
   const sheet = sheetParams.get('sheet');
   // The quick editor names its alarm in the URL (?sheet=edit&alarmId=), so it opens on the right one however reached.
   const quickEditAlarm = sheet === 'edit' ? alarms.find(a => a.id === sheetParams.get('alarmId')) : undefined;
-  const showAlarmEditor = sheet === 'editor' || sheet === 'repeat';
+  const showAlarmEditor = sheet === 'editor' || sheet === 'repeat' || sheet === 'custom' || sheet === 'shift';
   const showRepeat = sheet === 'repeat';
   const showCitySelector = sheet === 'city';
   // Select mode lives in the URL too (?mode=select on /alarm or /world): back and the close button leave it.
@@ -114,8 +116,20 @@ const ClockShell: React.FC = () => {
   };
 
   const handleSaveAlarm = (alarm: Alarm) => {
-    saveAlarm(alarm);
+    const trigger = getNextTrigger(alarm, getDate());
+    if (trigger === null) return;
+    const { daysOfWeek, shift, ...fields } = alarm;
+    saveAlarm({
+      ...fields,
+      ...getAlarmTime(alarm, trigger),
+      ...(alarm.repeat === 'custom' ? { daysOfWeek, autoDelete: false } : {}),
+      ...(alarm.repeat === 'shift' ? { shift, autoDelete: false } : {}),
+    });
     back();
+  };
+
+  const updateAlarmDraft = (changes: Partial<Alarm>) => {
+    setEditingAlarm(current => ({ ...current, ...changes }));
   };
 
   const handleToggleAlarm = (id: string) => {
@@ -189,7 +203,12 @@ const ClockShell: React.FC = () => {
           selectedIds={selectedIdSet}
           onToggle={handleToggleAlarm}
           addBind={bindNav(routes.alarm, { search: { sheet: 'editor' }, beforeTrigger: prepareAddAlarm })}
-          editBind={(alarm) => bindNav(routes.alarm, { search: { sheet: 'edit', alarmId: alarm.id } })}
+          editBind={(alarm) => alarm.repeat === 'shift'
+            ? bindNav(routes.alarm, { search: { sheet: 'editor' }, beforeTrigger: () => {
+              setEditingAlarm(alarm);
+              setAlarmEditorIsEditMode(true);
+            } })
+            : bindNav(routes.alarm, { search: { sheet: 'edit', alarmId: alarm.id } })}
           onSelectToggle={handleSelectionToggle}
           onSelectionStart={handleSelectionStart}
           onToggleSelectAll={handleToggleSelectAll}
@@ -259,7 +278,9 @@ const ClockShell: React.FC = () => {
           isEdit={alarmEditorIsEditMode}
           onClose={() => back()}
           closeBind={bindBack()}
+          onChange={updateAlarmDraft}
           onSave={handleSaveAlarm}
+          shiftBind={bindNav(routes.alarm, { search: { sheet: 'shift' } })}
           repeatBind={bindNav(routes.alarm, { search: { sheet: 'repeat' } })}
         />
       ) : null}
@@ -267,11 +288,31 @@ const ClockShell: React.FC = () => {
       {showRepeat ? (
         <RepeatSelectorSheet
           value={editingAlarm.repeat}
-          onSelect={repeat => setEditingAlarm(prev => ({ ...prev, repeat }))}
+          onSelect={repeat => updateAlarmDraft({ repeat })}
           onClose={() => back()}
           closeBind={bindBack()}
         />
       ) : null}
+
+      {sheet === 'custom' && (
+        <CustomRepeatSheet days={editingAlarm.daysOfWeek} closeBind={bindBack()} onSave={daysOfWeek => {
+          updateAlarmDraft({ repeat: 'custom', daysOfWeek });
+          back();
+        }} />
+      )}
+
+      {sheet === 'shift' && (
+        <ShiftRepeatSheet
+          schedule={editingAlarm.shift}
+          time={{ hour: editingAlarm.hour, minute: editingAlarm.minute }}
+          picker={sheetParams.get('shiftPicker')}
+          dayIndex={Number(sheetParams.get('day') ?? -1)}
+          onSave={shift => {
+            updateAlarmDraft({ repeat: 'shift', shift });
+            back();
+          }}
+        />
+      )}
 
       {showCitySelector ? (
         <CitySelectorPage

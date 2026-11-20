@@ -3,26 +3,29 @@ import type { Alarm } from '../types';
 import { strings } from '../res/strings';
 import { stringsEn } from '../res/strings.en';
 import { useAppStrings } from '../../../os/useAppStrings';
+import { useClockDate } from '../../../os/useSystemTime';
 import { useClockGestures } from '../hooks/useClockGestures';
 import { CollapsingToolbar, CollapsingLargeTitle, ToolbarIconButton, TOOLBAR_SPACER_HEIGHT } from '../../../os/components/CollapsingToolbar';
 import { IcAlarm, IcClose, IcCheck, IcList, IcMoreVert, IcAdd } from '../res/icons';
 import { Switch } from '../components/Switch';
-import { formatAlarmTime, getRepeatLabel, getNextAlarmText } from '../utils';
+import { formatAlarmTime, getAlarmRepeatSummary, getAlarmTime, getNextAlarmText, getNextTrigger } from '../utils';
 
 const AlarmItem: React.FC<{
   alarm: Alarm;
+  now: Date;
   selectionMode: boolean;
   selected: boolean;
   onToggle: () => void;
   onSelectToggle: () => void;
   onSelectionStart: () => void;
   editBind?: React.HTMLAttributes<HTMLElement>;
-}> = ({ alarm, selectionMode, selected, onToggle, onSelectToggle, onSelectionStart, editBind }) => {
+}> = ({ alarm, now, selectionMode, selected, onToggle, onSelectToggle, onSelectionStart, editBind }) => {
   const s = useAppStrings(strings, stringsEn);
   const { bindLongPress, bindTap } = useClockGestures();
   // The click that ends a long press is swallowed: by then select mode is on and the row would
   // otherwise unselect the alarm it just selected.
   const longPressed = useRef(false);
+  const time = alarm.repeat === 'shift' ? getAlarmTime(alarm, getNextTrigger(alarm, now)) : alarm;
 
   return (
     <div
@@ -47,9 +50,9 @@ const AlarmItem: React.FC<{
         className="flex flex-col text-left flex-1 min-w-0"
         {...(selectionMode ? {} : editBind)}
       >
-        <span className="text-[26px] font-medium text-black">{formatAlarmTime(alarm.hour, alarm.minute)}</span>
+        <span className="text-[26px] font-medium text-black">{formatAlarmTime(time.hour, time.minute)}</span>
         <span className="text-[15px] text-gray-400">
-          {getRepeatLabel(alarm.repeat, s)}
+          {getAlarmRepeatSummary(alarm, s)}
           {alarm.note ? `｜${alarm.note}` : ''}
         </span>
       </button>
@@ -91,11 +94,12 @@ export const AlarmPage: React.FC<{
   onToggleSelectAll,
 }) => {
   const s = useAppStrings(strings, stringsEn);
+  const now = useClockDate();
   const { bindBack, bindTap } = useClockGestures();
   const [scrollTop, setScrollTop] = useState(0);
   const hasAlarms = alarms.length > 0;
   const allOff = hasAlarms && alarms.every(alarm => !alarm.enabled);
-  const nextAlarmText = allOff ? s.alarm_all_off : getNextAlarmText(alarms, s.alarm_no_alarms, s.alarm_rings_in_hours_infix, s.alarm_rings_in_minutes_suffix);
+  const nextAlarmText = allOff ? s.alarm_all_off : getNextAlarmText(alarms, now, s);
   const isAllSelected = hasAlarms && selectedIds.size === alarms.length;
 
   const displayTitle = selectionMode ? `${s.selected_count_prefix}${selectedIds.size}${s.selected_count_suffix}` : s.alarm_tab;
@@ -140,6 +144,7 @@ export const AlarmPage: React.FC<{
                 <AlarmItem
                   key={alarm.id}
                   alarm={alarm}
+                  now={now}
                   selectionMode={selectionMode}
                   selected={selectedIds.has(alarm.id)}
                   onToggle={() => onToggle(alarm.id)}

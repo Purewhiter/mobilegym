@@ -1,21 +1,22 @@
 import React, { useRef, useState } from 'react';
-import type { AlarmRepeat } from '../types';
+import type { AlarmPresetRepeat, AlarmRepeat } from '../types';
 import { strings } from '../res/strings';
 import { stringsEn } from '../res/strings.en';
 import { useAppStrings } from '../../../os/useAppStrings';
 import { IcNavBack, IcNavForward, IcCheck } from '../res/icons';
 import { useClockGestures } from '../hooks/useClockGestures';
+import { routes } from '../routes';
 
-type RepeatOption = { id: AlarmRepeat; label: string; subLabel?: string };
+type RepeatOption = { id: AlarmPresetRepeat; label: string; subLabel?: string };
 
 export const RepeatSelectorSheet: React.FC<{
   value: AlarmRepeat;
-  onSelect: (repeat: AlarmRepeat) => void;
+  onSelect: (repeat: AlarmPresetRepeat) => void;
   onClose: () => void;
   /** System back for the backdrop and close button (onClose stays for drag-dismiss). */
   closeBind: React.HTMLAttributes<HTMLElement>;
 }> = ({ value, onSelect, onClose, closeBind }) => {
-  const { bindTap } = useClockGestures();
+  const { bindNav, bindTap } = useClockGestures();
   const s = useAppStrings(strings, stringsEn);
   const repeatOptions: RepeatOption[] = [
     { id: 'once', label: s.alarm_repeat_once },
@@ -93,14 +94,16 @@ export const RepeatSelectorSheet: React.FC<{
         </div>
 
         <div className="bg-app-surface rounded-2xl overflow-hidden">
-          <div className="px-4 py-5 flex items-center justify-between text-gray-400">
-            <span className="text-[16px] text-black">{s.alarm_shift}</span>
+          <button type="button" className="w-full px-4 py-5 flex items-center justify-between text-app-text-muted"
+            {...bindNav(routes.alarm, { search: { sheet: 'shift' } })}>
+            <span className={`text-[16px] ${value === 'shift' ? 'text-app-primary font-medium' : 'text-app-text'}`}>{s.alarm_shift}</span>
             <IcNavForward size={18} />
-          </div>
-          <div className="px-4 py-5 flex items-center justify-between text-gray-400">
-            <span className="text-[16px] text-black">{s.alarm_custom}</span>
+          </button>
+          <button type="button" className="w-full px-4 py-5 flex items-center justify-between text-app-text-muted"
+            {...bindNav(routes.alarm, { search: { sheet: 'custom' } })}>
+            <span className={`text-[16px] ${value === 'custom' ? 'text-app-primary font-medium' : 'text-app-text'}`}>{s.alarm_custom}</span>
             <IcNavForward size={18} />
-          </div>
+          </button>
         </div>
       </div>
     </div>

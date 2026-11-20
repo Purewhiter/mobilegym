@@ -17,6 +17,8 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   // Countdown template parts
   alarm_rings_in_minutes_suffix: ' min',
   alarm_rings_in_hours_infix: 'h ',
+  alarm_rings_in_days_infix: 'd ',
+  alarm_no_next_trigger: 'No upcoming alarm',
 
   // Repeat options
   alarm_repeat_once: 'Once',
@@ -43,6 +45,23 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   alarm_minute_label: 'M',
   alarm_shift: 'Shift alarms',
   alarm_custom: 'Customize',
+  alarm_sunday: 'Sun',
+  alarm_monday: 'Mon',
+  alarm_tuesday: 'Tue',
+  alarm_wednesday: 'Wed',
+  alarm_thursday: 'Thu',
+  alarm_friday: 'Fri',
+  alarm_saturday: 'Sat',
+  alarm_weekday_separator: ', ',
+  alarm_shift_cycle: 'Shift cycle',
+  alarm_shift_start: 'Cycle start date',
+  alarm_shift_day: 'Day {day}',
+  alarm_shift_cycle_days: '{days} days',
+  alarm_shift_rest: 'Rest',
+  alarm_shift_rest_toggle: 'Rest (no alarm)',
+  alarm_date_year: 'Year',
+  alarm_date_month: 'Month',
+  alarm_date_day: 'Day',
 
   // World clock
   world_clock_local_time: 'Local time',
