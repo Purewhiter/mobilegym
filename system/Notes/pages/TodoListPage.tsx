@@ -201,7 +201,7 @@ export const TodoListPage: React.FC = () => {
 
   useEffect(() => {
     if (!isAdding) return;
-    requestAnimationFrame(() => inputRef.current?.focus());
+    inputRef.current?.focus();
   }, [isAdding, editingId]);
 
   const { incomplete, completed } = useMemo(() => {

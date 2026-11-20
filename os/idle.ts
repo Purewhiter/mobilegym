@@ -11,7 +11,8 @@
  *   - no finite CSS animation/transition is running (infinite ones are ambient);
  *   - every image inside the viewport has finished loading;
  *   - web fonts are ready;
- *   - the visible DOM has not changed for `quietMs` (hidden apps' changes are ignored).
+ *   - the visible DOM has not changed or scrolled for `quietMs` (hidden apps'
+ *     changes are ignored).
  * After that, two more frames so the final state is painted. `timeoutMs` caps
  * the wait for pages that never settle (tickers, video); the result says why.
  */
@@ -113,6 +114,12 @@ trackTimers();
  * intervals (a running stopwatch redraws every 30 ms); their DOM changes must
  * not keep the foreground from ever counting as quiet.
  */
+function elementIsRendered(el: Element | null): boolean {
+  if (!el) return false;
+  if (typeof el.checkVisibility !== 'function') return true;
+  return el.checkVisibility({ visibilityProperty: true });
+}
+
 function mutationIsRendered(record: MutationRecord): boolean {
   const node = record.target;
   // An attribute change can hide its own element (a dialog set to display:none):
@@ -120,9 +127,7 @@ function mutationIsRendered(record: MutationRecord): boolean {
   const el = record.type === 'attributes'
     ? node.parentElement ?? (node as Element)
     : node instanceof Element ? node : node.parentElement;
-  if (!el) return false;
-  if (typeof el.checkVisibility !== 'function') return true;
-  return el.checkVisibility({ visibilityProperty: true });
+  return elementIsRendered(el);
 }
 
 function ensureObserver(): void {
@@ -131,6 +136,23 @@ function ensureObserver(): void {
     if (records.some(mutationIsRendered)) lastMutationAt = TimeService.realNow();
   });
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  // Smooth scrolls (e.g. keyboard adjustResize / scrollIntoView) do not trigger
+  // DOM mutations or document.getAnimations(); treat visible scroll motion as
+  // screen activity so waitForIdle waits until the viewport stops moving.
+  document.addEventListener(
+    'scroll',
+    (event) => {
+      const target = event.target;
+      if (target === document || target === document.documentElement || target === document.body) {
+        lastMutationAt = TimeService.realNow();
+        return;
+      }
+      if (target instanceof Element && elementIsRendered(target)) {
+        lastMutationAt = TimeService.realNow();
+      }
+    },
+    { capture: true, passive: true },
+  );
   lastMutationAt = TimeService.realNow();
 }
 
