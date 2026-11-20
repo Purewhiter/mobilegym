@@ -21,11 +21,24 @@ import type { TrainInfo, SeatInfo, TrainType, TransferPlan, BerthPrice } from '.
 import type { StopInfo } from './railwayApi';
 import { generateSeatCount, getSaleTimeForStation, isBeforePresale } from './availabilityGenerator';
 
-/** 查询时的模拟时钟：today 同 TimeService.getToday()（UTC 日期），nowHHmm 为本地时刻 */
+/** The simulated date and time in the same device-local calendar. */
 export interface CatalogClock {
   today: string;
   nowHHmm: string;
 }
+
+export function hasDeparturePassed(date: string, departTime: string, clock: CatalogClock): boolean {
+  return date < clock.today || (date === clock.today && departTime <= clock.nowHHmm);
+}
+
+export type SeatCountResolver = (ctx: {
+  trainCode: string;
+  fromCode: string;
+  toCode: string;
+  date: string;
+  seatKey: string;
+  generatedCount: number;
+}) => number;
 
 interface CatalogEntry {
   trainCode: string;
@@ -118,6 +131,31 @@ const SEAT_KEY_TO_NAME: Record<string, string> = {
   preferredFirstClass: '优选一等',
 };
 
+const SEAT_NAME_TO_KEY: Record<string, string> = {
+  ...Object.fromEntries(Object.keys(SEAT_KEY_TO_NAME).map((k) => [k, k])),
+  商务: 'businessSeat',
+  商务座: 'businessSeat',
+  特等: 'specialSeat',
+  特等座: 'specialSeat',
+  一等: 'firstClass',
+  一等座: 'firstClass',
+  二等: 'secondClass',
+  二等座: 'secondClass',
+  高软: 'highSoftSleeper',
+  高级软卧: 'highSoftSleeper',
+  软卧: 'softSleeper',
+  硬卧: 'hardSleeper',
+  软座: 'softSeat',
+  硬座: 'hardSeat',
+  无座: 'noSeat',
+  动卧: 'motionSleeper',
+  高级动卧: 'highMotionSleeper',
+  一等卧: 'firstSleeper',
+  二等卧: 'secondSleeper',
+  优选一等: 'preferredFirstClass',
+  优选一等座: 'preferredFirstClass',
+};
+
 /** seatKey → 席别码（用于查 RATE_MAP） */
 const SEAT_KEY_TO_CODE: Record<string, string> = {
   businessSeat: '9',
@@ -146,11 +184,35 @@ const SEAT_CODE_RATE: Record<string, number> = {
 
 export interface TrainCatalog {
   /** 直达：null = catalog 未覆盖该 OD（应落到真实 API）；[] = 覆盖但确实无车次 */
-  queryDirect(fromName: string, toName: string, date: string, clock: CatalogClock): TrainInfo[] | null;
+  queryDirect(
+    fromName: string,
+    toName: string,
+    date: string,
+    clock: CatalogClock,
+    resolveSeatCount?: SeatCountResolver,
+  ): TrainInfo[] | null;
   /** 中转：null = 未覆盖该 OD；[] = 覆盖但当天无中转方案 */
-  queryTransfer(fromName: string, toName: string, date: string, clock: CatalogClock): TransferPlan[] | null;
+  queryTransfer(
+    fromName: string,
+    toName: string,
+    date: string,
+    clock: CatalogClock,
+    resolveSeatCount?: SeatCountResolver,
+  ): TransferPlan[] | null;
   /** 经停站（按内部车次编号 trainNo，如 24000000D520）：null = catalog 里没有这趟车 */
   trainStops(trainNo: string): StopInfo[] | null;
+  departureTime(trainCode: string, fromNameOrCode: string, toNameOrCode: string): string | undefined;
+  /** 解析订单或库存覆盖对应的 catalog 区间与席别基础生成余票（-1 表示充足）。 */
+  resolveSegmentSeat(
+    trainCode: string,
+    fromNameOrCode: string,
+    toNameOrCode: string,
+    seatNameOrKey: string,
+    date: string,
+    clock: CatalogClock,
+  ): { fromCode: string; toCode: string; seatKey: string; generatedCount: number } | null;
+  /** 将库存覆盖键归一为 `${date}|${trainCode}|${fromCode}|${toCode}|${seatKey}`。 */
+  normalizeInventoryKey(rawKey: string): string | null;
   meta: CatalogJson['meta'];
 }
 
@@ -256,23 +318,83 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
     return out;
   }
 
-  /**
-   * 若查询日 === 模拟今天，返回当前 "HH:mm" 作为过滤阈值；否则返回 null。
-   *
-   * 真实 12306 leftTicket API 对"今天"的查询只返回 startTime > now 的车次
-   * （已发车的被过滤掉）；对未来日期则返回全天完整时刻表。此函数用于复刻该语义。
-   *
-   * 时区：catalog 的 `HH:mm` 是 12306 北京时间字符串；模拟器 StatusBar 的
-   * formatTime() 同样用 getHours()/getMinutes() 本地访问器。两者对齐即可，
-   * 这里也走本地访问器直接比较字符串。
-   */
-  function todayCutoffHHmm(date: string, clock: CatalogClock): string | null {
-    return date === clock.today ? clock.nowHHmm : null;
+  function resolveEntrySeatKey(e: CatalogEntry, seatNameOrKey: string): string | null {
+    const mapped = SEAT_NAME_TO_KEY[seatNameOrKey.trim()];
+    if (!mapped) return null;
+    if (e.seatTypes.includes(mapped)) return mapped;
+    if (mapped === 'specialSeat' && e.seatTypes.includes('premiumSeat')) return 'premiumSeat';
+    if (mapped === 'premiumSeat' && e.seatTypes.includes('specialSeat')) return 'specialSeat';
+    return mapped;
+  }
+
+  function candidateCodesForEndpoint(nameOrCode: string): string[] {
+    const raw = nameOrCode.trim();
+    if (!raw) return [];
+    if (_catalog.stationCodeMap[raw]) return [raw];
+    const exact = _nameToCodes.get(raw);
+    if (exact?.length) return exact;
+    return resolveStationCodes(raw);
+  }
+
+  function findSegmentEntry(trainCode: string, fromNameOrCode: string, toNameOrCode: string): CatalogEntry | null {
+    const code = trainCode.trim();
+    if (!code) return null;
+    const fromCodes = candidateCodesForEndpoint(fromNameOrCode);
+    const toCodes = candidateCodesForEndpoint(toNameOrCode);
+    for (const fc of fromCodes) {
+      for (const tc of toCodes) {
+        const hit = _byOD.get(`${fc}|${tc}`)?.find((e) => e.trainCode === code);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  function resolveSegmentSeat(
+    trainCode: string,
+    fromNameOrCode: string,
+    toNameOrCode: string,
+    seatNameOrKey: string,
+    date: string,
+    clock: CatalogClock,
+  ): { fromCode: string; toCode: string; seatKey: string; generatedCount: number } | null {
+    const entry = findSegmentEntry(trainCode, fromNameOrCode, toNameOrCode);
+    if (!entry) return null;
+    const seatKey = resolveEntrySeatKey(entry, seatNameOrKey);
+    if (!seatKey) return null;
+    const beforePresale = isBeforePresale(date, clock.today);
+    const baseCount = entry.availability[seatKey] ?? 0;
+    const generatedCount = beforePresale
+      ? 0
+      : generateSeatCount(baseCount, entry.trainCode, entry.fromCode, entry.toCode, date, seatKey, clock.today);
+    return { fromCode: entry.fromCode, toCode: entry.toCode, seatKey, generatedCount };
+  }
+
+  function normalizeInventoryKey(rawKey: string): string | null {
+    const parts = String(rawKey ?? '').split('|').map((s) => s.trim());
+    if (parts.length !== 5) return null;
+    const [date, trainCode, fromRaw, toRaw, seatRaw] = parts;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !trainCode || !fromRaw || !toRaw || !seatRaw) return null;
+    const entry = findSegmentEntry(trainCode, fromRaw, toRaw);
+    if (entry) {
+      const seatKey = resolveEntrySeatKey(entry, seatRaw);
+      if (!seatKey || !entry.seatTypes.includes(seatKey)) return null;
+      return `${date}|${entry.trainCode}|${entry.fromCode}|${entry.toCode}|${seatKey}`;
+    }
+    const fromCode = candidateCodesForEndpoint(fromRaw)[0] ?? fromRaw;
+    const toCode = candidateCodesForEndpoint(toRaw)[0] ?? toRaw;
+    const seatKey = SEAT_NAME_TO_KEY[seatRaw] ?? seatRaw;
+    return `${date}|${trainCode}|${fromCode}|${toCode}|${seatKey}`;
   }
 
   // ─── catalog entry → TrainInfo ─────────────────────────────────────
 
-  function entryToTrainInfo(e: CatalogEntry, date: string, clock: CatalogClock): TrainInfo | null {
+  function entryToTrainInfo(
+    e: CatalogEntry,
+    date: string,
+    clock: CatalogClock,
+    resolveSeatCount?: SeatCountResolver,
+  ): TrainInfo | null {
     const train = _catalog.trains[e.trainCode];
     if (!train) return null;
 
@@ -281,9 +403,19 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
     const raw = e.seatTypes.map(key => {
       const code = SEAT_KEY_TO_CODE[key] ?? '';
       const baseCount = e.availability[key] ?? 0;
-      const count = beforePresale
+      const generatedCount = beforePresale
         ? 0
         : generateSeatCount(baseCount, e.trainCode, e.fromCode, e.toCode, date, key, clock.today);
+      const count = resolveSeatCount
+        ? resolveSeatCount({
+            trainCode: e.trainCode,
+            fromCode: e.fromCode,
+            toCode: e.toCode,
+            date,
+            seatKey: key,
+            generatedCount,
+          })
+        : generatedCount;
       return {
         key,
         rate: SEAT_CODE_RATE[code] ?? 50,
@@ -360,14 +492,19 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
    * 返回 null 表示 catalog 未覆盖该 OD（应落到真实 API）；
    * 返回 [] 表示覆盖但确实没有车次（不应再请求 API）。
    */
-  function queryDirect(fromName: string, toName: string, date: string, clock: CatalogClock): TrainInfo[] | null {
+  function queryDirect(
+    fromName: string,
+    toName: string,
+    date: string,
+    clock: CatalogClock,
+    resolveSeatCount?: SeatCountResolver,
+  ): TrainInfo[] | null {
     // 只有两端都属于已爬取的城市，catalog 才对该 OD 权威。
     if (!isCrawledCity(fromName) || !isCrawledCity(toName)) return null;
 
     const fromCodes = resolveStationCodes(fromName);
     const toCodes = resolveStationCodes(toName);
 
-    const cutoff = todayCutoffHHmm(date, clock);
     const results: TrainInfo[] = [];
     // 同一趟车在同城不同上车站各自作为独立行返回（实测 12306 leftTicket 行为：
     // 如 D2212 会同时返回 EGH/IMH/AOH 三条），不做按 trainCode 去重。
@@ -377,8 +514,8 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
         if (!entries) continue;
         for (const e of entries) {
           // 真实 API 只返回"当前时刻之后"出发的车次，复刻该语义
-          if (cutoff !== null && e.startTime <= cutoff) continue;
-          const t = entryToTrainInfo(e, date, clock);
+          if (hasDeparturePassed(date, e.startTime, clock)) continue;
+          const t = entryToTrainInfo(e, date, clock, resolveSeatCount);
           if (t) results.push(t);
         }
       }
@@ -389,16 +526,28 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
   // ─── transfer 解析 ────────────────────────────────────────────────
 
   /** 某 leg 的 trainCode+fromCode+toCode → seats（从 availability 里复用，按日期生成余票） */
-  function legSeats(trainCode: string, fromCode: string, toCode: string, date: string, clock: CatalogClock): SeatInfo[] {
+  function legSeats(
+    trainCode: string,
+    fromCode: string,
+    toCode: string,
+    date: string,
+    clock: CatalogClock,
+    resolveSeatCount?: SeatCountResolver,
+  ): SeatInfo[] {
     const entries = _byOD.get(`${fromCode}|${toCode}`);
     if (!entries) return [];
     const hit = entries.find(e => e.trainCode === trainCode);
     if (!hit) return [];
-    const t = entryToTrainInfo(hit, date, clock);
+    const t = entryToTrainInfo(hit, date, clock, resolveSeatCount);
     return t ? t.seats : [];
   }
 
-  function legToTransferLeg(leg: CatalogTransferLeg, date: string, clock: CatalogClock): TransferPlan['leg1'] {
+  function legToTransferLeg(
+    leg: CatalogTransferLeg,
+    date: string,
+    clock: CatalogClock,
+    resolveSeatCount?: SeatCountResolver,
+  ): TransferPlan['leg1'] {
     const trainType = normalizeTrainType(leg.trainCode);
     return {
       trainNo: leg.trainCode,
@@ -409,7 +558,7 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
       arriveTime: leg.arriveTime,
       quiet: trainType === 'G' || trainType === 'D',
       exchangeable: false,
-      seats: legSeats(leg.trainCode, leg.fromCode, leg.toCode, date, clock),
+      seats: legSeats(leg.trainCode, leg.fromCode, leg.toCode, date, clock, resolveSeatCount),
     };
   }
 
@@ -427,13 +576,18 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
    * 只有同时满足才算覆盖；否则返回 null 让上层落 API，避免把"22 城内但未爬取的中转线路"
    * 误判为"确实没有中转方案"。
    */
-  function queryTransfer(fromName: string, toName: string, date: string, clock: CatalogClock): TransferPlan[] | null {
+  function queryTransfer(
+    fromName: string,
+    toName: string,
+    date: string,
+    clock: CatalogClock,
+    resolveSeatCount?: SeatCountResolver,
+  ): TransferPlan[] | null {
 
     const fromCityCodes = resolveCityCodes(fromName);
     const toCityCodes = resolveCityCodes(toName);
     if (fromCityCodes.length === 0 || toCityCodes.length === 0) return null;
 
-    const cutoff = todayCutoffHHmm(date, clock);
     let covered = false;
     const results: TransferPlan[] = [];
     for (const fc of fromCityCodes) {
@@ -447,12 +601,12 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
           // 被静默当成"当天确实无中转方案"。坏数据一律交给上层 API fallback。
           covered = true;
           // leg1 已发车则整个方案作废（旅客已赶不上第一程），与真实 API 一致
-          if (cutoff !== null && p.legs[0].startTime <= cutoff) continue;
+          if (hasDeparturePassed(date, p.legs[0].startTime, clock)) continue;
           results.push({
             totalDuration: p.totalLishi,
             transferStation: p.middleStation,
-            leg1: legToTransferLeg(p.legs[0], date, clock),
-            leg2: legToTransferLeg(p.legs[1], date, clock),
+            leg1: legToTransferLeg(p.legs[0], date, clock, resolveSeatCount),
+            leg2: legToTransferLeg(p.legs[1], date, clock, resolveSeatCount),
           });
         }
       }
@@ -487,7 +641,15 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
     });
   }
 
-  return { queryDirect, queryTransfer, trainStops, meta: c.meta };
+  return {
+    queryDirect,
+    queryTransfer,
+    trainStops,
+    departureTime: (trainCode, from, to) => findSegmentEntry(trainCode, from, to)?.startTime,
+    resolveSegmentSeat,
+    normalizeInventoryKey,
+    meta: c.meta,
+  };
 }
 
 /**

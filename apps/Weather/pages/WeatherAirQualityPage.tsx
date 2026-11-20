@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { WEATHER_CITY_BY_ID } from '../data';
 import { useWeatherStore } from '../state';
+import { useWeatherEntries } from '../data/loader';
 import { IcNavBack } from '../res/icons';
 import { strings } from '../res/strings';
 import { stringsEn } from '../res/strings.en';
@@ -75,19 +76,23 @@ const WeatherAirQualityPage: React.FC = () => {
   const s = useAppStrings(strings, stringsEn);
   const [searchParams] = useSearchParams();
   const weatherState = useWeatherStore();
+  const { data: resolvedEntries } = useWeatherEntries();
 
   const activeCityId = searchParams.get('cityId') ?? weatherState.selectedCityId;
   const storedEntry = weatherState.bundlesByCityId[activeCityId];
+  const resolvedEntry = activeCityId === 'located' && !storedEntry ? undefined : resolvedEntries?.[activeCityId];
   const cityDef = activeCityId === 'located' ? null : WEATHER_CITY_BY_ID[activeCityId];
-  const airQuality = storedEntry?.bundle?.airQuality ?? null;
+  const airQuality = resolvedEntry?.bundle?.airQuality ?? storedEntry?.bundle?.airQuality ?? null;
 
   const cityName = useMemo(() => {
-    if (activeCityId === 'located') return getLocalizedLocationName(storedEntry?.locationName, s);
+    if (activeCityId === 'located') {
+      return getLocalizedLocationName(storedEntry?.locationName ?? resolvedEntry?.locationName, s);
+    }
     const savedCity = weatherState.savedCities.find((c) => c.id === activeCityId);
     if (cityDef) return getLocalizedWeatherCityName(cityDef, s);
     if (savedCity) return getLocalizedWeatherCityName(savedCity, s);
     return s.unknown_city;
-  }, [activeCityId, storedEntry, cityDef, weatherState.savedCities, s]);
+  }, [activeCityId, storedEntry, resolvedEntry, cityDef, weatherState.savedCities, s]);
 
   const pubTimeFormatted = useMemo(() => {
     if (!airQuality?.pubTime) return '';

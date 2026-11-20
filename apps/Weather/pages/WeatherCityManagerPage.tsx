@@ -2,12 +2,13 @@ import React, { useMemo } from 'react';
 import locatedIcon from '../assets/drawables/ic_manager_item_located.svg';
 import { setSelectedCityId } from '../utils/weatherStore';
 import { useWeatherStore } from '../state';
+import { useWeatherEntries } from '../data/loader';
 import { colors } from '../res/colors';
 import { strings } from '../res/strings';
 import { stringsEn } from '../res/strings.en';
 import { useAppStrings } from '@/os/useAppStrings';
 import { useWeatherGestures } from '../hooks/useWeatherGestures';
-import type { TempUnit } from '../types';
+import type { TempUnit, WeatherBundle } from '../types';
 import { convertTemp } from '../utils/unitConversion';
 import { getLocalizedWeatherText } from '../utils/localizedText';
 import { getLocalizedLocationName, getLocalizedWeatherCityName } from '../utils/cityNames';
@@ -136,7 +137,7 @@ function getCardVariant(weatherText: string): 'rainy' | 'cloudy' | 'default' {
   return 'default';
 }
 
-function previewFromBundle(name: string, bundle: any | undefined, tempUnit: TempUnit, s: typeof strings): CityPreview {
+function previewFromBundle(name: string, bundle: WeatherBundle | undefined, tempUnit: TempUnit, s: typeof strings): CityPreview {
   const now = bundle?.now;
   const day0 = Array.isArray(bundle?.daily) ? bundle.daily[0] : undefined;
   const temp = typeof now?.temp === 'string' && now.temp.length > 0 ? `${convertTemp(now.temp, tempUnit)}\u00B0` : '--\u00B0';
@@ -151,6 +152,7 @@ const WeatherCityManagerPage: React.FC = () => {
   const { bindNav, bindBack } = useWeatherGestures();
   const s = useAppStrings(strings, stringsEn);
   const weatherState = useWeatherStore();
+  const { data: resolvedEntries } = useWeatherEntries();
   const tempUnit = weatherState.settings.tempUnit;
 
   const setWeatherState = (updater: (prev: typeof weatherState) => typeof weatherState) => {
@@ -159,14 +161,20 @@ const WeatherCityManagerPage: React.FC = () => {
 
   const cards = useMemo(() => {
     const locatedEntry = weatherState.bundlesByCityId.located;
-    const locatedName = getLocalizedLocationName(locatedEntry?.locationName, s);
-    const locatedPreview = previewFromBundle(locatedName, locatedEntry?.bundle, tempUnit, s);
+    const locatedName = getLocalizedLocationName(
+      locatedEntry && (locatedEntry.locationName ?? resolvedEntries?.located?.locationName),
+      s,
+    );
+    const locatedBundle = locatedEntry
+      ? (resolvedEntries?.located?.bundle ?? locatedEntry.bundle)
+      : undefined;
+    const locatedPreview = previewFromBundle(locatedName, locatedBundle, tempUnit, s);
 
     const added = weatherState.savedCities.map((city) => {
-      const entry = weatherState.bundlesByCityId[city.id];
+      const bundle = resolvedEntries?.[city.id]?.bundle ?? weatherState.bundlesByCityId[city.id]?.bundle;
       return {
         cityId: city.id,
-        preview: previewFromBundle(getLocalizedWeatherCityName(city, s), entry?.bundle, tempUnit, s),
+        preview: previewFromBundle(getLocalizedWeatherCityName(city, s), bundle, tempUnit, s),
       };
     });
 
@@ -174,7 +182,7 @@ const WeatherCityManagerPage: React.FC = () => {
       located: { cityId: 'located', preview: locatedPreview },
       added,
     };
-  }, [s, tempUnit, weatherState.bundlesByCityId, weatherState.savedCities]);
+  }, [s, tempUnit, resolvedEntries, weatherState.bundlesByCityId, weatherState.savedCities]);
 
   return (
     <div className="w-full h-full relative bg-white overflow-hidden" data-status-bar-foreground="dark">

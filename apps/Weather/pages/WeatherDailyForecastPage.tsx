@@ -8,6 +8,7 @@ import {
 } from '../services/weatherService';
 import type { AirQualityForecastDay } from '../types';
 import { useWeatherStore } from '../state';
+import { useWeatherEntries } from '../data/loader';
 import { IcNavBack } from '../res/icons';
 import { strings } from '../res/strings';
 import { stringsEn } from '../res/strings.en';
@@ -149,16 +150,24 @@ const WeatherDailyForecastPage: React.FC = () => {
   const s = useAppStrings(strings, stringsEn);
   const [searchParams] = useSearchParams();
   const weatherState = useWeatherStore();
+  const { data: resolvedEntries } = useWeatherEntries();
   const { tempUnit, windUnit } = weatherState.settings;
   const [fetching, setFetching] = useState(false);
   const [airForecastDays, setAirForecastDays] = useState<AirQualityForecastDay[]>([]);
 
   const activeCityId = searchParams.get('cityId') ?? weatherState.selectedCityId;
   const storedEntry = weatherState.bundlesByCityId[activeCityId];
+  const resolvedEntry = activeCityId === 'located' && !storedEntry ? undefined : resolvedEntries?.[activeCityId];
   const cityDef = activeCityId === 'located' ? null : WEATHER_CITY_BY_ID[activeCityId];
-  const bundle = storedEntry?.bundle ?? null;
-  const historicalYesterday = storedEntry?.historicalYesterday;
-  const lonLat = storedEntry?.lonLat ?? (cityDef ? `${cityDef.lon},${cityDef.lat}` : null);
+  const bundle = resolvedEntry?.bundle ?? storedEntry?.bundle ?? null;
+  const historicalYesterday =
+    storedEntry?.historicalYesterday !== undefined
+      ? storedEntry.historicalYesterday
+      : resolvedEntry?.historicalYesterday;
+  const lonLat =
+    storedEntry?.lonLat ??
+    resolvedEntry?.lonLat ??
+    (cityDef ? `${cityDef.lon},${cityDef.lat}` : null);
 
   useEffect(() => {
     if (bundle || activeCityId === 'located' || !cityDef) return;
@@ -192,7 +201,7 @@ const WeatherDailyForecastPage: React.FC = () => {
   }, [activeCityId, bundle, cityDef]);
 
   useEffect(() => {
-    if (!lonLat) return;
+    if (!lonLat || resolvedEntry?.airQualityForecast) return;
 
     let cancelled = false;
     (async () => {
@@ -208,7 +217,7 @@ const WeatherDailyForecastPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeCityId, lonLat]);
+  }, [activeCityId, lonLat, resolvedEntry?.airQualityForecast]);
 
   useEffect(() => {
     if (!lonLat || !storedEntry || historicalYesterday !== undefined) return;
@@ -240,8 +249,12 @@ const WeatherDailyForecastPage: React.FC = () => {
     if (!forecastDays.length) return [];
     return historicalYesterday ? [historicalYesterday, ...forecastDays] : forecastDays;
   }, [bundle, historicalYesterday]);
-  const airForecastByDate = useMemo(() => buildAirForecastMap(airForecastDays), [airForecastDays]);
-  const todayDateKey = useMemo(() => toLocalDateKey(TimeService.now()), []);
+  const effectiveAirForecast = resolvedEntry?.airQualityForecast ?? airForecastDays;
+  const airForecastByDate = useMemo(() => buildAirForecastMap(effectiveAirForecast), [effectiveAirForecast]);
+  const todayDateKey = useMemo(
+    () => toLocalDateKey(weatherState.clock?.nowMs ?? TimeService.now()),
+    [weatherState.clock?.nowMs],
+  );
 
   const chart = useMemo(() => {
     if (!days.length) {

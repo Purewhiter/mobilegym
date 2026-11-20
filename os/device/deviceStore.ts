@@ -143,7 +143,10 @@ export async function awaitLaunchData(what: string, load: Promise<unknown>, ms: 
   recordDeviceFailure(what, failure, generation);
 }
 
-const isUninitialized = (err: unknown) => (err as { status?: number })?.status === 409;
+const isUninitialized = (err: unknown) => {
+  const failure = err as { status?: number; message?: string } | null;
+  return failure?.status === 409 && /^app \S+ not initialized in session /.test(failure.message ?? '');
+};
 
 /**
  * Wait until `appId`'s session state is synced, for code that calls
@@ -215,6 +218,8 @@ export function createDeviceAppStore<
     syncSetState?: boolean;
     /** Fix up state adopted from the session (old or injected snapshots). */
     normalize?: (state: S) => Partial<S> | null;
+    /** Fresh initial state on soft reset (when initialState captures boot-time fields). */
+    resetState?: () => S;
     /** Move state from the old localStorage key into the session. */
     migrateLocalStorage?: boolean;
     /**
@@ -317,6 +322,8 @@ export function createDeviceAppStore<
     return work;
   };
 
+  let sessionDefaults = initialState;
+
   /**
    * What an uninitialized session is seeded with: the page's state when the
    * page is the authority (syncSetState); otherwise the last server state
@@ -324,7 +331,7 @@ export function createDeviceAppStore<
    * still to run -- they would be applied twice.
    */
   const seedState = () =>
-    (options.syncSetState ? serverData(store.getState()) : serverState ?? serverData(initialState));
+    (options.syncSetState ? serverData(store.getState()) : serverState ?? serverData(sessionDefaults));
   const seed = (api: DeviceSessionApi) => api.putState(appId, seedState());
 
   // ── sync, once per session ──
@@ -477,6 +484,7 @@ export function createDeviceAppStore<
           if (gen === DeviceClient.generation()) unsaved = [...taken, ...unsaved];
           throw err;
         }
+        if (gen === DeviceClient.generation()) bumpVersion(appId);
       }, gen);
     })();
     busy(save).catch((err) => {
@@ -492,7 +500,8 @@ export function createDeviceAppStore<
     unsaved = [];
     pending = [];
     serverState = null;
-    localSet({ ...initialState } as Partial<S & A>);
+    sessionDefaults = options.resetState?.() ?? initialState;
+    localSet({ ...store.getInitialState(), ...sessionDefaults }, true);
     bumpVersion(appId);
   });
 

@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { IcWarning, IcCalendar, IcCheck, IcNavBack, IcAdd, IcTicket, IcClose } from '../res/icons';
 import { useLocation } from 'react-router-dom';
 import { useRailwayStore, maskIdNo } from '../state';
 import { randomSeatNo, supportsPositionPick, buildSeatNosFromPositions, computeSeatReassignProbability } from '../types';
 import { base36, nextStream, stream } from '../../../os/RandomService';
+import { useSubmitOnce } from '../../../os/hooks/useSubmitOnce';
 import { useRailwayGestures } from '../hooks/useRailwayGestures';
 import { useShallow } from 'zustand/react/shallow';
 import { fromTimestamp, getISOString, now as timeNow, parseToTimestamp } from '../../../os/TimeService';
@@ -13,6 +14,7 @@ import { useAppStrings } from '../../../os/useAppStrings';
 import type { StringKey } from '../res/strings';
 import { routes } from '../routes';
 type Strings = Record<StringKey, string>;
+const NO_PASSENGERS: string[] = [];
 
 function formatDatePill(dateStr: string, s: Strings): string {
   const timestamp = parseToTimestamp(`${dateStr}T00:00:00`);
@@ -35,16 +37,15 @@ export const OrderConfirmPage: React.FC = () => {
     date: s.date, isStudent: s.isStudent, directTrains: s.directTrains,
   })));
   const addOrder = useRailwayStore(s => s.addOrder);
-  const cancelPendingOrders = useRailwayStore(s => s.cancelPendingOrders);
+  const submitOnce = useSubmitOnce();
   const setSelectedTrain = useRailwayStore(s => s.setSelectedTrain);
   const { bindBack, bindNav, bindTap, nav } = useRailwayGestures();
   const s = useAppStrings(strings, stringsEn);
   const location = useLocation();
-  const [selectedSeat, setSelectedSeat] = useState('');
   const [showTip, setShowTip] = useState(true);
   const [showProcessing, setShowProcessing] = useState(false);
   const [selectedSeatPositions, setSelectedSeatPositions] = useState<string[]>([]);
-  const submitTimerRef = useRef<number | null>(null);
+  const [submitError, setSubmitError] = useState(false);
 
   const urlParams = new URLSearchParams(location.search);
   const queryIdx = urlParams.get('idx');
@@ -64,57 +65,21 @@ export const OrderConfirmPage: React.FC = () => {
     && state.selectedTrain.trainIndex === trainIndex
   );
 
-  const selectedPassengerIds = hasMatchingDraft ? state.selectedTrain?.passengerIds ?? [] : [];
+  const draft = hasMatchingDraft ? state.selectedTrain : null;
+  const selectedPassengerIds = draft?.passengerIds ?? NO_PASSENGERS;
   const selectedPassengers = state.passengers.filter(passenger => selectedPassengerIds.includes(passenger.id));
-  const passengerIdsKey = selectedPassengerIds.join(',');
+  const selectedSeat = draft?.seatType || querySeat || seatOptions[0]?.type || '';
 
   useEffect(() => {
-    return () => {
-      if (submitTimerRef.current !== null) {
-        window.clearTimeout(submitTimerRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!train) return;
-
-    const draftSeat = hasMatchingDraft ? state.selectedTrain?.seatType : '';
-    const resolvedSeat = querySeat || draftSeat || seatOptions[0]?.type || '';
-    setSelectedSeat(resolvedSeat);
-
-    if (!hasMatchingDraft) {
-      setSelectedTrain({
-        trainNo: train.trainNo,
-        seatType: resolvedSeat,
-        trainIndex,
-        passengerIds: [],
-      });
-      return;
+    if (train && !draft?.seatType && selectedSeat) {
+      setSelectedTrain({ trainNo: train.trainNo, trainIndex, seatType: selectedSeat, passengerIds: selectedPassengerIds });
     }
-
-    if (resolvedSeat && draftSeat !== resolvedSeat) {
-      setSelectedTrain({
-        ...state.selectedTrain,
-        trainNo: state.selectedTrain?.trainNo ?? train.trainNo,
-        trainIndex: state.selectedTrain?.trainIndex ?? trainIndex,
-        seatType: resolvedSeat,
-        passengerIds: selectedPassengerIds,
-      });
-    }
-
-  }, [
-    hasMatchingDraft,
-    querySeat,
-    seatOptions,
-    passengerIdsKey,
-    setSelectedTrain,
-    train,
-    trainIndex,
-  ]);
+  }, [train, draft, trainIndex, selectedSeat, selectedPassengerIds, setSelectedTrain]);
 
   const seatInfo = seatOptions.find(seat => seat.type === selectedSeat) || seatOptions[0];
-  const canSubmit = selectedPassengerIds.length > 0 && !!seatInfo && seatInfo.count !== 0;
+  const canSubmit = selectedPassengerIds.length > 0
+    && selectedPassengers.length === selectedPassengerIds.length
+    && !!seatInfo && seatInfo.count >= selectedPassengerIds.length;
   const datePillText = formatDatePill(state.date, s);
 
   if (!train || !seatInfo) {
@@ -126,7 +91,6 @@ export const OrderConfirmPage: React.FC = () => {
   }
 
   const handleSeatSelect = (seatType: string) => {
-    setSelectedSeat(seatType);
     setSelectedSeatPositions([]);
     setSelectedTrain({
       trainNo: train.trainNo,
@@ -136,10 +100,8 @@ export const OrderConfirmPage: React.FC = () => {
     });
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!canSubmit || showProcessing) return;
-
-    void cancelPendingOrders();
 
     const createTime = getISOString();
     const orderSeed = String(timeNow()).slice(-8);
@@ -174,7 +136,7 @@ export const OrderConfirmPage: React.FC = () => {
 
     if (tickets.length === 0) return;
 
-    void addOrder({
+    const order = {
       id: orderId,
       trainNo: train.trainNo,
       fromStation: train.fromStation,
@@ -183,17 +145,23 @@ export const OrderConfirmPage: React.FC = () => {
       arriveTime: train.arriveTime,
       date: state.date,
       tickets,
-      status: 'pending',
+      status: 'pending' as const,
       createTime,
       ...(seatReassigned ? { seatReassigned: true } : {}),
-    });
+    };
 
+    setSubmitError(false);
     setShowProcessing(true);
-    submitTimerRef.current = window.setTimeout(() => {
+    try {
+      await submitOnce(() => addOrder(order, true), () => {
+        setSelectedTrain(null);
+        nav.push(routes.incompleteOrders);
+      });
+    } catch {
+      setSubmitError(true);
+    } finally {
       setShowProcessing(false);
-      setSelectedTrain(null);
-      nav.push(routes.incompleteOrders);
-    }, 1200);
+    }
   };
 
   const passengerSelectBinding = bindNav(routes.passengers, { search: { mode: 'select' }, beforeTrigger: () => {
@@ -456,9 +424,10 @@ export const OrderConfirmPage: React.FC = () => {
       </div>
 
       <div className="mx-4 mt-4 mb-2">
+        {submitError && <p role="alert">{s.order_error}</p>}
         <button
           className="w-full h-[46px] rounded-[6px] text-white text-[18px] font-medium bg-[#4FA4F7] active:bg-[#3B8DE5]"
-          disabled={showProcessing}
+          disabled={!canSubmit || showProcessing}
           {...bindTap<HTMLButtonElement>({ kind: 'action', id: 'railway.orderConfirm.submit' }, { onTrigger: handleSubmit })}
         >
           {s.order_submit}

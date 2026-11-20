@@ -89,7 +89,7 @@ const EMPTY_CATEGORIES: CategoryDef[] = [];
  */
 export function useEbaySearch(params: EbaySearchParams): { result: EbaySearchResult; ready: boolean } {
   const { data, loading } = useDeviceQuery<EbaySearchResult>(
-    'ebay', 'search', params as unknown as Record<string, unknown>, true, { catalog: true, keepPrevious: true },
+    'ebay', 'search', params as unknown as Record<string, unknown>, true, { keepPrevious: true },
   );
   const result = useMemo(() => {
     if (!data) return EMPTY_SEARCH;
@@ -102,7 +102,7 @@ export function useEbaySearch(params: EbaySearchParams): { result: EbaySearchRes
 
 /** One catalog product; `undefined` while loading, `null` if there is none. */
 export function useEbayProduct(id: string | undefined): ProductItem | null | undefined {
-  const { data, loading } = useDeviceQuery<ProductItem | null>('ebay', 'product', { id }, Boolean(id), { catalog: true });
+  const { data, loading } = useDeviceQuery<ProductItem | null>('ebay', 'product', { id }, Boolean(id));
   return useMemo(() => (data ? withImage(data) : loading ? undefined : data ?? null), [data, loading]);
 }
 

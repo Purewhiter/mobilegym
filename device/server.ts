@@ -11,6 +11,7 @@ import { createRedditModule } from '../apps/Reddit/device';
 import { createXModule } from '../apps/X/device';
 import { createEbayModule } from '../apps/Ebay/device';
 import { createSpotifyModule } from '../apps/Spotify/device';
+import { createWeatherModule } from '../apps/Weather/device';
 import { DeviceServer } from './engine';
 import { createFsModule } from './fs';
 import { createStateOnlyModule } from './stateOnly';
@@ -45,5 +46,6 @@ export function createDeviceServer(options: DeviceServerOptions) {
   server.register(createXModule({ cdnBase: options.cdnBase }));
   server.register(createEbayModule());
   server.register(createSpotifyModule());
+  server.register(createWeatherModule());
   return { server, handler: createDeviceHttpHandler(server) };
 }

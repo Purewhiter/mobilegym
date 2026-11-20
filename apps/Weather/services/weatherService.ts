@@ -16,20 +16,10 @@ import {
   findLibraryBundle,
   findLibraryHistorical,
   findLibraryAirForecast,
-  saveToLibrary,
+  saveForecastDetails,
 } from '../utils/weatherLibrary';
 
-/**
- * Weather bundle request (client-side)
- *
- * Purpose:
- * - Deduplicate concurrent requests (inflight coalescing)
- *
- * Note:
- * - 不在这里做 localStorage 多 key 缓存（会污染 storage 且违反单键=appId 约定）
- * - Weather App 会把“最新一次成功请求结果”持久化到 localStorage 单键 `weather`
- *  （见 apps/Weather/utils/weatherStore.ts）
- */
+// Coalesce concurrent network requests after checking the device catalog.
 const BUNDLE_INFLIGHT = new Map<string, Promise<WeatherBundle>>();
 
 // 通过同源代理避免 CORS：/api/qweather/*
@@ -153,7 +143,7 @@ const makeRequestKey = (lonLat: string, opts: { dailysteps?: number; hourlysteps
 
 const normalizeLibraryCityId = (cityId?: string): string | undefined => {
   const id = String(cityId ?? '').trim();
-  return id && id !== 'located' ? id : undefined;
+  return id || undefined;
 };
 
 const splitLonLat = (lonLat: string): { lon: string; lat: string } => {
@@ -397,16 +387,12 @@ export const getWeatherBundle = async (
   opts: WeatherLookupOptions = {}
 ): Promise<WeatherBundle> => {
   const libraryCityId = normalizeLibraryCityId(opts.cityId);
-  const cached = findLibraryBundle(lonLat, libraryCityId);
+  const cached = await findLibraryBundle(lonLat, libraryCityId);
   if (cached) return cached;
 
   const requestKey = makeRequestKey(lonLat, opts);
   const inflight = BUNDLE_INFLIGHT.get(requestKey);
-  if (inflight) {
-    const bundle = await inflight;
-    if (libraryCityId) saveToLibrary(lonLat, { bundle }, libraryCityId);
-    return bundle;
-  }
+  if (inflight) return inflight;
 
   const task = (async () => {
     const { lon, lat } = splitLonLat(lonLat);
@@ -432,7 +418,6 @@ export const getWeatherBundle = async (
     }
 
     const bundle: WeatherBundle = { now, daily, hourly, indices, warnings, airQuality, minutely };
-    saveToLibrary(lonLat, { bundle }, libraryCityId);
     return bundle;
   })();
 
@@ -449,7 +434,7 @@ export const getAirQualityDailyForecast = async (
   cityId?: string,
 ): Promise<AirQualityForecastDay[]> => {
   const libraryCityId = normalizeLibraryCityId(cityId);
-  const cached = findLibraryAirForecast(lonLat, libraryCityId);
+  const cached = await findLibraryAirForecast(lonLat, libraryCityId);
   if (cached) return cached;
 
   const { lon, lat } = splitLonLat(lonLat);
@@ -465,7 +450,7 @@ export const getAirQualityDailyForecast = async (
       primaryPollutant: summary.primaryPollutant,
     };
   }).filter((day) => day.category || day.aqi);
-  saveToLibrary(lonLat, { airQualityForecast: result }, libraryCityId);
+  saveForecastDetails(lonLat, { airQualityForecast: result }, libraryCityId);
   return result;
 };
 
@@ -475,7 +460,7 @@ export const getHistoricalWeatherDay = async (
   cityId?: string,
 ): Promise<WeatherDaily | null> => {
   const libraryCityId = normalizeLibraryCityId(cityId);
-  const cached = findLibraryHistorical(lonLat, libraryCityId);
+  const cached = await findLibraryHistorical(lonLat, libraryCityId);
   if (cached) return cached;
 
   const locationId = await resolveLocationIdFromLonLat(lonLat);
@@ -484,7 +469,7 @@ export const getHistoricalWeatherDay = async (
     date: formatDateParam(date),
   });
   const result = normalizeHistoricalDaily(data);
-  saveToLibrary(lonLat, { historicalYesterday: result }, libraryCityId);
+  saveForecastDetails(lonLat, { historicalYesterday: result }, libraryCityId);
   return result;
 };
 

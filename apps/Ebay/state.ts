@@ -1,3 +1,4 @@
+import { shallow } from 'zustand/shallow';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { EBAY_CONFIG } from './data';
 
@@ -76,7 +77,7 @@ export const useEbayStore = createDeviceAppStore<EbayState, EbayActions>(
   'ebay',
   initialState,
   { localKeys: [] },
-  ({ command, optimistic }) => {
+  ({ command, optimistic }, _set, get) => {
     const run = (name: string) => async (...args: unknown[]) => {
       await command(name, ...args);
     };
@@ -87,7 +88,14 @@ export const useEbayStore = createDeviceAppStore<EbayState, EbayActions>(
       updateSettings: async (patch) => {
         await optimistic((state) => ({ settings: { ...state.settings, ...patch } }), 'updateSettings', patch);
       },
-      setSearchCurrent: run('setSearchCurrent'),
+      setSearchCurrent: async (patch) => {
+        const current = get().search.current;
+        const next = { ...current, ...patch };
+        if (shallow(next.conditions, current.conditions)) next.conditions = current.conditions;
+        if (!shallow(next, current)) {
+          await optimistic(state => ({ search: { ...state.search, current: { ...state.search.current, ...patch } } }), 'setSearchCurrent', patch);
+        }
+      },
       recordSearchSnapshot: run('recordSearchSnapshot'),
     };
   },

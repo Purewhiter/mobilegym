@@ -14,7 +14,7 @@ import { getStationCode, getStationName } from './stationService';
 import { normalizeTrainType, type CatalogClock } from './catalogService';
 import { DeviceClient } from '../../../os/device/DeviceClient';
 import { ensureDeviceSynced } from '../../../os/device/deviceStore';
-import { getDate, getToday } from '../../../os/TimeService';
+import { getISOString } from '../../../os/TimeService';
 import type { TrainInfo, SeatInfo, TransferPlan, BerthPrice } from '../types';
 import { getAllStations } from '../data/stations';
 import type { Station } from '../data/stations';
@@ -83,12 +83,9 @@ function isTimeInRange(time: string, rangeIdx: number): boolean {
 // ─── 离线 catalog（device server）────────────────────────────────
 
 /** 本页的模拟时钟：catalog 据此过滤今天已发车的车次、判断预售期 */
-function catalogClock(): CatalogClock {
-  const d = getDate();
-  return {
-    today: getToday(),
-    nowHHmm: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
-  };
+export function catalogClock(): CatalogClock {
+  const localTime = getISOString();
+  return { today: localTime.slice(0, 10), nowHHmm: localTime.slice(11, 16) };
 }
 
 /** JSON 把余票充足的 `count: Infinity` 变成 null，这里还原 */

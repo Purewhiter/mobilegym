@@ -3,23 +3,25 @@
  *
  * The offline train catalog (data/catalog/trainCatalog.json, ~24MB) is loaded
  * and indexed once per server process instead of once per page that searches
- * for trains. The queries take the page's simulated clock (today's departures
- * already gone, presale window), so results match what the page computed
- * before.
- *
- * Session state is the user's own data (orders, passengers, settings, account
- * and login), in the same shape as before, so
- * `__SIM__.getState().apps.railway12306` and every bench judge keep working
- * unchanged. Commands are the former store actions. The search form and the
- * query results stay on the page (see state.ts).
+ * for trains. Session-level `seatInventory` overrides and active order seat
+ * deductions are resolved here so `directTrains`, `transferPlans`, `addOrder`,
+ * and Python `DeviceView` judges share one authoritative inventory view.
  */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AppContext, AppModule, Catalog } from '../../../device/engine';
+import { DeviceError, type AppContext, type AppModule, type Catalog } from '../../../device/engine';
+import { localMinute } from '../../../device/clock';
 import defaults from '../data/defaults.json';
-import { createTrainCatalog, type CatalogClock, type CatalogJson, type TrainCatalog } from '../services/catalogService';
+import {
+  createTrainCatalog,
+  hasDeparturePassed,
+  type CatalogClock,
+  type CatalogJson,
+  type SeatCountResolver,
+  type TrainCatalog,
+} from '../services/catalogService';
 import type { InvoiceHeader, OrderRecord, Passenger, RailwaySettings } from '../types';
 
 export type AuthAccount = { username: string; password: string; name?: string; idNo?: string; phone?: string; email?: string };
@@ -37,7 +39,7 @@ export interface AuthState {
   loginAttempts: AuthAttempt[];
   lastLoginHint?: string;
   resetVerification?: ResetVerification | null;
-  resetVerificationAttempts?: Array<{ phone: string; code: string; ok: boolean; at: number; reason?: string }>;
+  resetVerificationAttempts?: Array<{ phone: string; code: string; ok: boolean; reason?: string; at: number }>;
 }
 
 export type RailwayUserProfile = typeof defaults.user;
@@ -55,25 +57,102 @@ export interface RailwayDeviceState {
   isLoggedIn: boolean;
   loginUser: { username: string; password?: string; phone?: string; email?: string } | null;
   auth: AuthState;
+  /**
+   * Session-scoped base seat count overrides keyed by
+   * `${date}|${trainCode}|${fromCode}|${toCode}|${seatKey}` (-1 = abundant, >=0 = exact).
+   */
+  seatInventory?: Record<string, number>;
+  /** Session boot clock in the device's local calendar, for `DeviceView` queries. */
+  clock?: CatalogClock;
 }
 
 export const RAILWAY_STATE_KEYS = [
   'searchHistory', 'orders', 'passengers', 'settings', 'notificationsRead', 'lastQuerySummary',
   'invoiceHeaders', 'invoiceEmail', 'userProfile', 'isLoggedIn', 'loginUser', 'auth',
+  'seatInventory', 'clock',
 ] as const satisfies readonly (keyof RailwayDeviceState)[];
+
+const IGNORED_ADAPTER_AND_PAGE_KEYS = new Set<string>([
+  'from', 'to', 'date', 'isStudent', 'stationSelectTarget', 'selectedTrain',
+  'directTrains', 'transferPlans', '_temp',
+  'searchForm', 'user', 'notifications', 'account', 'studentVerify', 'servicePhones',
+  'queryState', 'lastPickedTrain', 'lastLoginHint', 'stationBoardDepartures', 'stationBoardArrivals',
+]);
+
+const ALLOWED_IMPORT_KEYS = new Set<string>([...RAILWAY_STATE_KEYS, ...IGNORED_ADAPTER_AND_PAGE_KEYS]);
 
 type Ctx = AppContext<RailwayDeviceState>;
 export type AuthResult = { ok: boolean; reason?: string };
 
 const trainCatalog = (catalog: Catalog) => catalog.extras.trains as TrainCatalog;
 
-function clockArg(args: Record<string, unknown>): CatalogClock {
-  const today = String(args.today ?? '');
-  const nowHHmm = String(args.nowHHmm ?? '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(today) || !/^\d{2}:\d{2}$/.test(nowHHmm)) {
-    throw new Error('railway12306 catalog queries need today (YYYY-MM-DD) and nowHHmm (HH:mm)');
+function resolveClock(ctx: Ctx, args: Record<string, unknown>): CatalogClock {
+  const today = String(args.today ?? ctx.state.clock?.today ?? '');
+  const nowHHmm = String(args.nowHHmm ?? ctx.state.clock?.nowHHmm ?? '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(today) && /^\d{2}:\d{2}$/.test(nowHHmm)) {
+    return { today, nowHHmm };
   }
-  return { today, nowHHmm };
+  throw new DeviceError(400, 'railway12306 catalog queries need today (YYYY-MM-DD) and nowHHmm (HH:mm)');
+}
+
+function computeActiveBookedSeats(orders: OrderRecord[], catalog: TrainCatalog): Map<string, number> {
+  const booked = new Map<string, number>();
+  for (const order of orders) {
+    if (order.status === 'cancelled') continue; // Pending and paid (completed in the UI) hold their seats.
+    for (const ticket of order.tickets ?? []) {
+      const rawKey = `${order.date}|${order.trainNo}|${order.fromStation}|${order.toStation}|${ticket.seatType}`;
+      const normKey = catalog.normalizeInventoryKey(rawKey);
+      if (!normKey) continue;
+      booked.set(normKey, (booked.get(normKey) ?? 0) + 1);
+    }
+  }
+  return booked;
+}
+
+function makeSeatCountResolver(ctx: Ctx, orders = ctx.state.orders ?? []): SeatCountResolver {
+  const catalog = trainCatalog(ctx.catalog);
+  const booked = computeActiveBookedSeats(orders, catalog);
+  const overrides = ctx.state.seatInventory;
+  return ({ trainCode, fromCode, toCode, date, seatKey, generatedCount }) => {
+    const key = `${date}|${trainCode}|${fromCode}|${toCode}|${seatKey}`;
+    const base = overrides && Object.prototype.hasOwnProperty.call(overrides, key)
+      ? overrides[key]
+      : generatedCount;
+    if (base === -1) return -1;
+    const held = booked.get(key) ?? 0;
+    return Math.max(0, base - held);
+  };
+}
+
+function validateOrderCapacity(ctx: Ctx, order: OrderRecord, orders: OrderRecord[], clock: CatalogClock): void {
+  const tickets = order.tickets ?? [];
+  if (tickets.length === 0) return;
+
+  const catalog = trainCatalog(ctx.catalog);
+  const resolver = makeSeatCountResolver(ctx, orders);
+
+  const requestedBySeat = new Map<string, number>();
+  for (const ticket of tickets) {
+    const rawKey = `${order.date}|${order.trainNo}|${order.fromStation}|${order.toStation}|${ticket.seatType}`;
+    const key = catalog.normalizeInventoryKey(rawKey);
+    if (!key) throw new DeviceError(400, `invalid order segment: ${rawKey}`);
+    requestedBySeat.set(key, (requestedBySeat.get(key) ?? 0) + 1);
+  }
+
+  for (const [key, requested] of requestedBySeat) {
+    const [date, trainCode, fromCode, toCode, seatKey] = key.split('|');
+    const segment = catalog.resolveSegmentSeat(trainCode, fromCode, toCode, seatKey, date, clock);
+    // Uncovered routes use the live API. Enforce injected inventory there too.
+    if (!segment && ctx.state.seatInventory?.[key] === undefined) continue;
+    const available = resolver({ trainCode, fromCode, toCode, date, seatKey, generatedCount: segment?.generatedCount ?? 0 });
+    if (available !== -1 && requested > available) {
+      throw new DeviceError(409, `insufficient seats for ${key}: requested ${requested}, available ${available}`);
+    }
+  }
+}
+
+function cancelPending(orders: OrderRecord[] = []): OrderRecord[] {
+  return orders.map(order => order.status === 'pending' ? { ...order, status: 'cancelled' } : order);
 }
 
 function maskName(raw: string): string {
@@ -130,8 +209,24 @@ const commands: AppModule<RailwayDeviceState>['commands'] = {
     };
   },
 
-  addOrder(ctx, [order]) {
-    ctx.state = { ...ctx.state, orders: [order as OrderRecord, ...ctx.state.orders] };
+  addOrder(ctx, [order, replacePending, offsetMinutes = 480], { now }) {
+    const nextOrder = order as OrderRecord;
+    if (typeof offsetMinutes !== 'number' || !Number.isInteger(offsetMinutes) || Math.abs(offsetMinutes) > 14 * 60) {
+      throw new DeviceError(400, 'invalid device timezone offset');
+    }
+    const localTime = localMinute(now, offsetMinutes);
+    const clock = { today: localTime.slice(0, 10), nowHHmm: localTime.slice(11) };
+    const departure = trainCatalog(ctx.catalog).departureTime(nextOrder.trainNo, nextOrder.fromStation, nextOrder.toStation)
+      ?? nextOrder.departTime;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextOrder.date) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(departure)) {
+      throw new DeviceError(400, 'invalid order departure time');
+    }
+    if (hasDeparturePassed(nextOrder.date, departure, clock)) {
+      throw new DeviceError(409, 'train has already departed');
+    }
+    const remainingOrders = replacePending ? cancelPending(ctx.state.orders) : ctx.state.orders ?? [];
+    validateOrderCapacity(ctx, nextOrder, remainingOrders, clock);
+    ctx.state = { ...ctx.state, orders: [nextOrder, ...remainingOrders] };
   },
   updateOrder(ctx, [id, patch]) {
     patchOrder(ctx, String(id), patch as Partial<OrderRecord>);
@@ -140,7 +235,7 @@ const commands: AppModule<RailwayDeviceState>['commands'] = {
   cancelPendingOrders(ctx) {
     ctx.state = {
       ...ctx.state,
-      orders: ctx.state.orders.map(o => (o.status === 'pending' ? { ...o, status: 'cancelled' as const } : o)),
+      orders: cancelPending(ctx.state.orders),
     };
   },
   updatePassengers(ctx, [passengers]) {
@@ -324,11 +419,57 @@ export function createRailway12306Module(): AppModule<RailwayDeviceState> {
     },
     materialize() {},
     exportState: ctx => ctx.state,
-    importState(raw) {
-      if (!raw || typeof raw !== 'object') throw new Error('railway12306 state must be an object');
+    importState(raw, catalog) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new DeviceError(400, 'railway12306 state must be an object');
+      }
       const source = raw as Record<string, unknown>;
+      const unknown = Object.keys(source).filter((k) => !ALLOWED_IMPORT_KEYS.has(k));
+      if (unknown.length > 0) {
+        throw new DeviceError(400, `railway12306 state has unsupported key(s): ${unknown.join(', ')}`);
+      }
+
       const state: Record<string, unknown> = {};
-      for (const key of RAILWAY_STATE_KEYS) state[key] = source[key];
+      for (const key of RAILWAY_STATE_KEYS) {
+        if (key === 'seatInventory' || key === 'clock') continue;
+        if (Object.prototype.hasOwnProperty.call(source, key)) {
+          state[key] = source[key];
+        }
+      }
+
+      if (source.seatInventory !== undefined) {
+        if (!source.seatInventory || typeof source.seatInventory !== 'object' || Array.isArray(source.seatInventory)) {
+          throw new DeviceError(400, 'railway12306 seatInventory must be an object');
+        }
+        const normalized: Record<string, number> = {};
+        const tc = trainCatalog(catalog);
+        for (const [rawKey, rawVal] of Object.entries(source.seatInventory as Record<string, unknown>)) {
+          const normKey = tc.normalizeInventoryKey(rawKey);
+          if (!normKey) {
+            throw new DeviceError(400, `invalid railway12306 seatInventory key: ${rawKey}`);
+          }
+          const count = rawVal;
+          if (typeof count !== 'number' || !Number.isInteger(count) || count < -1) {
+            throw new DeviceError(400, `invalid railway12306 seatInventory count for ${rawKey}: ${String(rawVal)}`);
+          }
+          normalized[normKey] = count;
+        }
+        state.seatInventory = normalized;
+      }
+
+      if (source.clock !== undefined && source.clock !== null) {
+        if (typeof source.clock !== 'object' || Array.isArray(source.clock)) {
+          throw new DeviceError(400, 'railway12306 clock must be an object');
+        }
+        const c = source.clock as Partial<CatalogClock>;
+        const today = String(c.today ?? '');
+        const nowHHmm = String(c.nowHHmm ?? '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(today) || !/^\d{2}:\d{2}$/.test(nowHHmm)) {
+          throw new DeviceError(400, 'railway12306 clock needs today (YYYY-MM-DD) and nowHHmm (HH:mm)');
+        }
+        state.clock = { today, nowHHmm };
+      }
+
       return state as unknown as RailwayDeviceState;
     },
     commands,
@@ -336,7 +477,11 @@ export function createRailway12306Module(): AppModule<RailwayDeviceState> {
       /** Direct trains; `null` = the catalog does not cover this OD (page falls back to the live API). */
       directTrains(ctx, args) {
         return trainCatalog(ctx.catalog).queryDirect(
-          String(args.from ?? ''), String(args.to ?? ''), String(args.date ?? ''), clockArg(args),
+          String(args.from ?? ''),
+          String(args.to ?? ''),
+          String(args.date ?? ''),
+          resolveClock(ctx, args),
+          makeSeatCountResolver(ctx),
         );
       },
       /** Stop list by internal train number; `null` = train not in the catalog. */
@@ -346,7 +491,11 @@ export function createRailway12306Module(): AppModule<RailwayDeviceState> {
       /** Transfer plans; `null` = not covered. */
       transferPlans(ctx, args) {
         return trainCatalog(ctx.catalog).queryTransfer(
-          String(args.from ?? ''), String(args.to ?? ''), String(args.date ?? ''), clockArg(args),
+          String(args.from ?? ''),
+          String(args.to ?? ''),
+          String(args.date ?? ''),
+          resolveClock(ctx, args),
+          makeSeatCountResolver(ctx),
         );
       },
     },

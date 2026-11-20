@@ -319,7 +319,12 @@ export const HourlyForecastChart: React.FC<HourlyForecastChartProps> = ({ now, d
           </div>
 
           {/* 水平滚动区 */}
-          <div className="overflow-x-auto no-scrollbar pb-[16px]">
+          <div
+            className="overflow-x-auto no-scrollbar pb-[16px]"
+            data-scroll-container="true"
+            data-scroll-direction="horizontal"
+            data-nested-horizontal-scroll="true"
+          >
             <div style={{ width: chart.totalW, position: 'relative' }}>
 
               {/* SVG 曲线层 */}

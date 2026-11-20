@@ -4,7 +4,7 @@
  * 基于 catalog 快照（数据来源 2026-04-23）为任意日期生成拟真余票数量。
  * 使用确定性 PRNG（FNV-1a + mulberry32），相同查询参数始终返回相同结果。
  *
- * 纯函数：「今天」由调用方传入（YYYY-MM-DD，UTC 日期，同 TimeService.getToday()），
+ * 纯函数：「今天」由调用方传入（设备本地日期，YYYY-MM-DD），
  * 因此页面和 device server（apps/Railway12306/device）用同一份实现。
  *
  * 返回值语义与 catalog availability 字段一致：

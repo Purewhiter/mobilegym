@@ -104,6 +104,8 @@ const ResidentScreenLayer: React.FC<{ active: boolean; location: Location; child
     const record = (event: Event) => {
       const target = event.target;
       if (!activeRef.current || !(target instanceof Element)) return;
+      // A controlled pager restores its position from the selected item.
+      if (target.getAttribute('data-scroll-restoration') === 'manual') return;
       // A clamped restore is not where the user left the page.
       if (pending.current.has(target)) return;
       // Scrollers of sheets that closed since are dropped, not kept alive.

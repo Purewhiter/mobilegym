@@ -4,7 +4,7 @@ import { RAILWAY12306_CONFIG } from './data';
 import { getDate } from '../../os/TimeService';
 import { SmsGateway } from '../../os/SmsGateway';
 import { initStations } from './services/stationService';
-import { queryDirectTrains, queryTransferPlans } from './services/trainService';
+import { catalogClock, queryDirectTrains, queryTransferPlans } from './services/trainService';
 import type {
   OrderRecord, Passenger, RailwaySettings, SelectedTrainDraft,
   TrainInfo, TransferPlan, InvoiceHeader,
@@ -13,11 +13,6 @@ import type { AuthResult, AuthState, RailwayDeviceState } from './device';
 import { digits, nextStream } from '../../os/RandomService';
 
 // ── Helpers ─────────────────────────────────────────────────────────
-
-function getDefaultDate(): string {
-  const d = getDate();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 /** Points expiry shown on a freshly signed-in profile (formatted with the simulated calendar). */
 function newProfileExpireDate(): string {
@@ -97,7 +92,7 @@ export interface RailwayActions {
   setStationSelectTarget: (v: 'from' | 'to') => void;
   executeQuery: () => Promise<void>;
   executeTransferQuery: () => Promise<void>;
-  addOrder: (order: OrderRecord) => Promise<void>;
+  addOrder: (order: OrderRecord, replacePending?: boolean) => Promise<void>;
   updateOrder: (id: string, patch: Partial<OrderRecord>) => Promise<void>;
   /** Cancel every unpaid order (a new booking replaces it). */
   cancelPendingOrders: () => Promise<void>;
@@ -121,33 +116,40 @@ export interface RailwayActions {
 
 // ── Initial state ───────────────────────────────────────────────────
 
-const initialState: RailwayState = {
-  from: RAILWAY12306_CONFIG.from,
-  to: RAILWAY12306_CONFIG.to,
-  date: getDefaultDate(),
-  isStudent: false,
-  searchHistory: [...RAILWAY12306_CONFIG.searchHistory],
-  stationSelectTarget: 'from',
-  orders: [...RAILWAY12306_CONFIG.orders] as OrderRecord[],
-  passengers: RAILWAY12306_CONFIG.passengers.map(p => ({ ...p })),
-  settings: { ...RAILWAY12306_CONFIG.settings } as RailwaySettings,
-  selectedTrain: null,
-  notificationsRead: [],
-  lastQuerySummary: null,
-  invoiceHeaders: (RAILWAY12306_CONFIG as any).invoiceHeaders ?? [],
-  invoiceEmail: '',
-  userProfile: RAILWAY12306_CONFIG.user,
-  isLoggedIn: cfgAuth.session?.isLoggedIn ?? true,
-  loginUser: cfgAuth.session?.loginUser ?? null,
-  auth: DEFAULT_AUTH,
+function buildInitialState(): RailwayState {
+  const clock = catalogClock();
+  return {
+    from: RAILWAY12306_CONFIG.from,
+    to: RAILWAY12306_CONFIG.to,
+    date: clock.today,
+    isStudent: false,
+    searchHistory: [...RAILWAY12306_CONFIG.searchHistory],
+    stationSelectTarget: 'from',
+    orders: [...RAILWAY12306_CONFIG.orders] as OrderRecord[],
+    passengers: RAILWAY12306_CONFIG.passengers.map(p => ({ ...p })),
+    settings: { ...RAILWAY12306_CONFIG.settings } as RailwaySettings,
+    selectedTrain: null,
+    notificationsRead: [],
+    lastQuerySummary: null,
+    invoiceHeaders: (RAILWAY12306_CONFIG as any).invoiceHeaders ?? [],
+    invoiceEmail: '',
+    userProfile: RAILWAY12306_CONFIG.user,
+    isLoggedIn: cfgAuth.session?.isLoggedIn ?? true,
+    loginUser: cfgAuth.session?.loginUser ?? null,
+    auth: DEFAULT_AUTH,
+    seatInventory: {},
+    clock,
 
-  directTrains: [],
-  transferPlans: [],
-  _temp: {
-    queryLoading: false,
-    queryError: null,
-  },
-};
+    directTrains: [],
+    transferPlans: [],
+    _temp: {
+      queryLoading: false,
+      queryError: null,
+    },
+  };
+}
+
+const initialState: RailwayState = buildInitialState();
 
 const PAGE_ONLY_KEYS: (keyof RailwayState)[] = [
   'from', 'to', 'date', 'isStudent', 'stationSelectTarget', 'selectedTrain',
@@ -164,7 +166,7 @@ const notDone: AuthResult = { ok: false, reason: 'abandoned' };
 export const useRailwayStore = createDeviceAppStore<RailwayState, RailwayActions>(
   'railway12306',
   initialState,
-  { localKeys: PAGE_ONLY_KEYS },
+  { localKeys: PAGE_ONLY_KEYS, resetState: buildInitialState },
   ({ command }, set, get) => {
     const run = (name: string) => async (...args: unknown[]) => {
       await command(name, ...args);
@@ -186,7 +188,9 @@ export const useRailwayStore = createDeviceAppStore<RailwayState, RailwayActions
       setSelectedTrain: (v) => set({ selectedTrain: v }),
 
       // ── Orders / passengers / settings ──────────────────────────
-      addOrder: run('addOrder'),
+      addOrder: async (order, replacePending) => {
+        await command('addOrder', order, replacePending, -getDate().getTimezoneOffset());
+      },
       updateOrder: run('updateOrder'),
       cancelPendingOrders: run('cancelPendingOrders'),
       updatePassengers: run('updatePassengers'),

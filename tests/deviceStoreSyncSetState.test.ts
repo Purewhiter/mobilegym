@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 let remote: Record<string, any> | null = null;
 let generation = 0;
 let failNext = false;
+let commandError: Error | null = null;
 let failPut: 'expired' | 'unavailable' | null = null;
 let hold: Promise<void> | null = null;
 let holdSeed: (() => Promise<void>) | null = null;
@@ -18,6 +19,7 @@ const answer = async () => {
   await new Promise((resolve) => setTimeout(resolve, 2));
   if (hold) await hold;
 };
+const queryRemote = vi.fn(async () => structuredClone(remote));
 
 vi.mock('../os/device/DeviceClient', () => {
   const api = {
@@ -37,6 +39,11 @@ vi.mock('../os/device/DeviceClient', () => {
     },
     command: async (_appId: string, name: string, args: any[]) => {
       await answer();
+      if (commandError) {
+        const error = commandError;
+        commandError = null;
+        throw error;
+      }
       if (failNext) {
         failNext = false;
         throw new Error('HTTP 503');
@@ -52,6 +59,7 @@ vi.mock('../os/device/DeviceClient', () => {
       sessionId: async () => `s${generation}`,
       hold: () => {},
       whenIdle: () => queue.then(() => {}),
+      query: queryRemote,
       exclusive: <T,>(fn: (a: typeof api) => Promise<T>, origin = generation) => {
         const result = queue.then(async () => {
           if (origin !== generation) throw new Stale();
@@ -84,7 +92,7 @@ vi.mock('../os/createAppStore', () => ({
   },
 }));
 
-const { createDeviceAppStore, waitForStateCommit } = await import('../os/device/deviceStore');
+const { createDeviceAppStore, prefetchDeviceQuery, waitForStateCommit } = await import('../os/device/deviceStore');
 
 type S = { items: string[]; a: number; b: number; flag: boolean; draft: string };
 const initial: S = { items: [], a: 0, b: 0, flag: false, draft: '' };
@@ -129,13 +137,43 @@ beforeEach(() => {
   remote = null;
   generation += 1;
   failNext = false;
+  commandError = null;
   failPut = null;
   hold = null;
   holdSeed = null;
   legacy.clear();
+  queryRemote.mockClear();
 });
 
 describe('device store, page-authoritative (syncSetState)', () => {
+  it('refreshes session queries after the page saves state, without invalidating for page-only writes', async () => {
+    const appId = `page-${n + 1}`;
+    const store = pageStore();
+    await store.ensureSynced();
+    const query = () => prefetchDeviceQuery(appId, 'entries', {});
+    await query();
+    expect(queryRemote).toHaveBeenCalledTimes(1);
+
+    store.setState({ draft: 'local only' });
+    await query();
+    expect(queryRemote).toHaveBeenCalledTimes(1);
+
+    store.getState().add('updated forecast');
+    await vi.waitFor(() => expect(remote).toMatchObject({ items: ['updated forecast'] }));
+    await query();
+    expect(queryRemote).toHaveBeenCalledTimes(2);
+    await expect(queryRemote.mock.results[1].value).resolves.toMatchObject({ items: ['updated forecast'] });
+  });
+
+  it('propagates a command conflict without reseeding the session', async () => {
+    const store = commandStore();
+    await store.ensureSynced();
+    remote = { ...remote, a: 5 };
+    commandError = Object.assign(new Error('insufficient seats'), { status: 409 });
+    await expect(store.getState().toggle()).rejects.toThrow('insufficient seats');
+    expect(remote).toMatchObject({ a: 5, flag: false });
+  });
+
   it('saves what the page shows, coalescing quick writes and never replaying them', async () => {
     const store = pageStore();
     await store.ensureSynced();

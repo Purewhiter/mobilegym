@@ -2,19 +2,16 @@
  * Ebay on the device server.
  *
  * The catalog (`products.json` ~6MB, `categories.json`) is loaded once per
- * server process and shared by every session. It goes out raw: image URLs
- * depend on the page's CDN base, so the page resolves them (data/loader.ts).
- *
- * Session state is the whole former store state (recent searches, settings,
- * search bookkeeping, and the pass-through config fields), in the same shape
- * as before, so `__SIM__.getState().apps.ebay` and every bench judge keep
- * working unchanged. Commands are the former store actions.
+ * server process and shared by every session, with optional per-session
+ * `products` overrides (`Record<id, ProductItem | null>` or `ProductItem[]`)
+ * layered on top. Image URLs depend on the page's CDN base, so the page
+ * resolves them (`data/loader.ts`).
  */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AppModule, Catalog } from '../../../device/engine';
+import { DeviceError, type AppContext, type AppModule, type Catalog } from '../../../device/engine';
 import type { EbaySearchSnapshot } from '../state';
 import type { ProductItem } from '../types';
 import { searchEbayProducts, type EbaySearchParams } from '../utils/search';
@@ -27,7 +24,20 @@ export type EbayDeviceState = Record<string, any> & {
     history: EbaySearchSnapshot[];
     lastCompare: { a: EbaySearchSnapshot; b: EbaySearchSnapshot; cheaper: 'A' | 'B' | 'same' } | null;
   };
+  products?: Record<string, Partial<ProductItem> | null> | ProductItem[];
 };
+
+const ALLOWED_EBAY_KEYS = new Set<string>([
+  'user',
+  'recentSearches',
+  'savedItems',
+  'cartItems',
+  'homeProducts',
+  'messages',
+  'settings',
+  'search',
+  'products',
+]);
 
 // ── Catalog ─────────────────────────────────────────────────────────
 
@@ -50,6 +60,33 @@ function loadCatalog(root: string): Catalog {
 }
 
 const extras = (ctx: { catalog: Catalog }) => ctx.catalog.extras as unknown as EbayCatalogExtras;
+
+function overlaidProduct(
+  id: string, base: ProductItem | undefined, patch: Partial<ProductItem> | null | undefined,
+): ProductItem | null {
+  if (patch === undefined) return base ?? null;
+  if (patch === null) return null;
+  return { ...base, ...patch, id } as ProductItem;
+}
+
+function resolveEffectiveProducts(ctx: AppContext<EbayDeviceState>): ProductItem[] {
+  const catalog = extras(ctx);
+  const overrides = ctx.state.products;
+  if (!overrides) return catalog.products;
+  if (Array.isArray(overrides)) return overrides;
+
+  const products = catalog.products.map(base => overlaidProduct(base.id, base, overrides[base.id]));
+  for (const [id, patch] of Object.entries(overrides)) {
+    if (!catalog.productById.has(id)) products.push(overlaidProduct(id, undefined, patch));
+  }
+  return products.filter(product => product !== null);
+}
+
+function resolveSingleProduct(ctx: AppContext<EbayDeviceState>, id: string): ProductItem | null {
+  const overrides = ctx.state.products;
+  if (Array.isArray(overrides)) return overrides.find(product => String(product.id) === id) ?? null;
+  return overlaidProduct(id, extras(ctx).productById.get(id), overrides?.[id]);
+}
 
 // ── Commands (one per store action) ─────────────────────────────────
 
@@ -94,12 +131,12 @@ const commands: AppModule<EbayDeviceState>['commands'] = {
   },
 };
 
-// ── Queries (catalog only) ──────────────────────────────────────────
+// ── Queries ─────────────────────────────────────────────────────────
 
 const queries: AppModule<EbayDeviceState>['queries'] = {
-  /** Search results and filter-drawer counts (the search page never fetches the whole catalog). */
-  search: (ctx, args) => searchEbayProducts(extras(ctx).products, args as unknown as EbaySearchParams),
-  product: (ctx, args) => extras(ctx).productById.get(String(args.id ?? '')) ?? null,
+  /** Search results and filter-drawer counts (layered with per-session `products` overrides). */
+  search: (ctx, args) => searchEbayProducts(resolveEffectiveProducts(ctx), args as unknown as EbaySearchParams),
+  product: (ctx, args) => resolveSingleProduct(ctx, String(args.id ?? '')),
   categories: (ctx) => extras(ctx).categories,
 };
 
@@ -110,7 +147,14 @@ export function createEbayModule(): AppModule<EbayDeviceState> {
     materialize() {},
     exportState: ctx => ctx.state,
     importState(raw) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('ebay state must be an object');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new DeviceError(400, 'ebay state must be an object');
+      }
+      const source = raw as Record<string, unknown>;
+      const unknown = Object.keys(source).filter((k) => !ALLOWED_EBAY_KEYS.has(k));
+      if (unknown.length > 0) {
+        throw new DeviceError(400, `ebay state has unsupported key(s): ${unknown.join(', ')}`);
+      }
       return raw as EbayDeviceState;
     },
     commands,
