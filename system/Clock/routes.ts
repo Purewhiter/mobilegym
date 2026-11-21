@@ -14,6 +14,7 @@ export const routes = defineRoutes({
     states: {
       'sheet=edit': '快速编辑闹钟',
       'sheet=editor': '闹钟设置',
+      'sheet=editor&shiftPicker=day': '闹钟设置-轮班每日时间',
       'sheet=repeat': '重复方式',
       'sheet=custom': '自定义重复',
       'sheet=shift': '轮班制',

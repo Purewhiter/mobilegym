@@ -10,7 +10,9 @@ import { IcClose, IcCheck, IcNavForward } from '../res/icons';
 import { Switch } from '../components/Switch';
 import { WheelColumn } from '../components/WheelColumn';
 import { useClockGestures } from '../hooks/useClockGestures';
-import { formatAlarmTime, formatCountdownText, getAlarmRepeatSummary, getNextTrigger } from '../utils';
+import { routes } from '../routes';
+import { formatAlarmTime, formatCountdownText, getAlarmRepeatSummary, getNextTrigger, getShiftTodayIndex } from '../utils';
+import { formatShiftDayLabel } from './AlarmScheduleSheet';
 
 export const AlarmEditorSheet: React.FC<{
   alarm: Alarm;
@@ -20,15 +22,15 @@ export const AlarmEditorSheet: React.FC<{
   closeBind: React.HTMLAttributes<HTMLElement>;
   onChange: (changes: Partial<Alarm>) => void;
   onSave: (alarm: Alarm) => void;
-  shiftBind: React.HTMLAttributes<HTMLElement>;
   repeatBind: React.HTMLAttributes<HTMLElement>;
-}> = ({ alarm, isEdit = false, onClose, closeBind, onChange, onSave, shiftBind, repeatBind }) => {
+}> = ({ alarm, isEdit = false, onClose, closeBind, onChange, onSave, repeatBind }) => {
   const s = useAppStrings(strings, stringsEn);
-  const { bindTap } = useClockGestures();
+  const { bindTap, bindNav } = useClockGestures();
   const now = useClockDate();
   const trigger = getNextTrigger(alarm, now);
   const countdownText = formatCountdownText(trigger, now.getTime(), s);
   const shift = alarm.repeat === 'shift' ? alarm.shift : undefined;
+  const shiftTodayIndex = shift ? getShiftTodayIndex(shift, now) : -1;
 
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -104,21 +106,24 @@ export const AlarmEditorSheet: React.FC<{
             <WheelColumn value={alarm.minute} options={ALARM_MINUTES} onChange={minute => onChange({ minute })} medium wrap />
           </div>
         </div>}
-        <div data-scroll-container="clock-alarm-editor" data-scroll-direction="vertical" className="flex-1 min-h-0 overflow-y-auto no-scrollbar pt-6">
+        <div data-scroll-container="clock-alarm-editor" data-scroll-direction="vertical" className={`flex-1 min-h-0 overflow-y-auto no-scrollbar ${shift ? 'pt-2' : 'pt-6'}`}>
           {shift && (
-            <button type="button" {...shiftBind} className="bg-app-surface rounded-2xl px-4 py-4 mb-3 w-full text-left">
-              <span className="flex items-center justify-between gap-3 mb-1">
-                <span className="text-[16px] font-medium">{s.alarm_shift}</span>
-                <span className="text-app-text-muted flex items-center gap-2">
-                  {shift.startDate}
-                  <IcNavForward size={18} />
-                </span>
-              </span>
-              <span className="text-app-text-muted text-[14px]">
-                {shift.days.map(day => day ? formatAlarmTime(day.hour, day.minute) : s.alarm_shift_rest)
-                  .join(s.alarm_weekday_separator)}
-              </span>
-            </button>
+            <div className="bg-app-surface rounded-2xl overflow-hidden mb-3">
+              {shift.days.map((day, index) => (
+                <button
+                  type="button"
+                  key={index}
+                  className="w-full px-4 py-5 flex items-center justify-between text-left"
+                  {...bindNav(routes.alarm, { search: { sheet: 'editor', shiftPicker: 'day', day: String(index) } })}
+                >
+                  <span className="text-[16px] text-black">{formatShiftDayLabel(index, shiftTodayIndex, s)}</span>
+                  <span className="flex items-center gap-1.5 text-app-text-muted text-[16px]">
+                    {day ? formatAlarmTime(day.hour, day.minute) : s.alarm_shift_rest}
+                    <IcNavForward size={18} />
+                  </span>
+                </button>
+              ))}
+            </div>
           )}
           <div className="bg-app-surface rounded-2xl overflow-hidden mb-3">
             <div className="px-4 py-5 flex items-center justify-between">

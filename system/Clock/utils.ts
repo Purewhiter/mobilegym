@@ -152,5 +152,15 @@ export const formatCityDiff = (offsetMinutes: number, base: Date, localTimeLabel
   return `${diff > 0 ? '快' : '慢'}${hours}小时${minutesText}`;
 };
 
+export const getShiftTodayIndex = (schedule: AlarmShiftSchedule, now: Date): number => {
+  if (!schedule.days.length) return -1;
+  const start = parseAlarmDate(schedule.startDate);
+  if (!start) return -1;
+  const todayStart = TimeService.fromLocalParts(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((todayStart.getTime() - start.getTime()) / 86_400_000);
+  if (diffDays < 0) return -1;
+  return diffDays % schedule.days.length;
+};
+
 export const formatCityDate = (date: Date, monthSuffix: string, daySuffix: string) =>
   `${date.getMonth() + 1}${monthSuffix}${date.getDate()}${daySuffix}`;

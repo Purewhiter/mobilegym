@@ -79,30 +79,49 @@ export const RepeatSelectorSheet: React.FC<{
         </div>
 
         <div className="bg-app-surface rounded-2xl overflow-hidden mb-3">
-          {repeatOptions.map(option => (
-            <button
-              key={option.id}
-              {...bindTap({ kind: 'action', id: 'clock.alarm.repeat.select' }, { params: { repeat: option.id }, onTrigger: () => onSelect(option.id) })}
-              className="w-full px-4 py-5 flex items-center justify-between text-left"
-            >
-              <span className={`text-[16px] ${value === option.id ? 'text-app-primary font-medium' : 'text-black'}`}>
-                {option.subLabel ? `${option.label}（${option.subLabel}）` : option.label}
-              </span>
-              {value === option.id ? <IcCheck size={22} className="text-app-primary shrink-0" /> : null}
-            </button>
-          ))}
+          {repeatOptions.map(option => {
+            const active = value === option.id;
+            return (
+              <button
+                key={option.id}
+                {...bindTap({ kind: 'action', id: 'clock.alarm.repeat.select' }, { params: { repeat: option.id }, onTrigger: () => onSelect(option.id) })}
+                className="w-full px-4 py-5 flex items-center text-left"
+              >
+                <span className="w-7 shrink-0 flex items-center">
+                  {active ? <IcCheck size={20} className="text-app-primary" /> : null}
+                </span>
+                <span className={`text-[16px] flex-1 ${active ? 'text-app-primary font-medium' : 'text-black'}`}>
+                  {option.subLabel ? `${option.label}（${option.subLabel}）` : option.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="bg-app-surface rounded-2xl overflow-hidden">
-          <button type="button" className="w-full px-4 py-5 flex items-center justify-between text-app-text-muted"
+          <button type="button" className="w-full px-4 py-5 flex items-center justify-between text-left"
             {...bindNav(routes.alarm, { search: { sheet: 'shift' } })}>
-            <span className={`text-[16px] ${value === 'shift' ? 'text-app-primary font-medium' : 'text-app-text'}`}>{s.alarm_shift}</span>
-            <IcNavForward size={18} />
+            <span className="flex items-center">
+              <span className="w-7 shrink-0 flex items-center">
+                {value === 'shift' ? <IcCheck size={20} className="text-app-primary" /> : null}
+              </span>
+              <span className={`text-[16px] ${value === 'shift' ? 'text-app-primary font-medium' : 'text-black'}`}>{s.alarm_shift}</span>
+            </span>
+            <span className="w-7 h-7 rounded-full bg-black/5 flex items-center justify-center text-app-text-muted shrink-0">
+              <IcNavForward size={16} />
+            </span>
           </button>
-          <button type="button" className="w-full px-4 py-5 flex items-center justify-between text-app-text-muted"
+          <button type="button" className="w-full px-4 py-5 flex items-center justify-between text-left"
             {...bindNav(routes.alarm, { search: { sheet: 'custom' } })}>
-            <span className={`text-[16px] ${value === 'custom' ? 'text-app-primary font-medium' : 'text-app-text'}`}>{s.alarm_custom}</span>
-            <IcNavForward size={18} />
+            <span className="flex items-center">
+              <span className="w-7 shrink-0 flex items-center">
+                {value === 'custom' ? <IcCheck size={20} className="text-app-primary" /> : null}
+              </span>
+              <span className={`text-[16px] ${value === 'custom' ? 'text-app-primary font-medium' : 'text-black'}`}>{s.alarm_custom}</span>
+            </span>
+            <span className="w-7 h-7 rounded-full bg-black/5 flex items-center justify-center text-app-text-muted shrink-0">
+              <IcNavForward size={16} />
+            </span>
           </button>
         </div>
       </div>

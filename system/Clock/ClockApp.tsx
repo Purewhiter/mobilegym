@@ -21,7 +21,7 @@ import { TabBar, type TabKey } from './components/TabBar';
 import { AlarmEditModal } from './pages/AlarmEditModal';
 import { AlarmEditorSheet } from './pages/AlarmEditorSheet';
 import { AlarmPage } from './pages/AlarmPage';
-import { CustomRepeatSheet, ShiftRepeatSheet } from './pages/AlarmScheduleSheet';
+import { CustomRepeatSheet, ShiftDayDialog, ShiftRepeatSheet } from './pages/AlarmScheduleSheet';
 import { CitySelectorPage } from './pages/CitySelectorPage';
 import { RepeatSelectorSheet } from './pages/RepeatSelectorSheet';
 import { StopwatchPage } from './pages/StopwatchPage';
@@ -128,9 +128,13 @@ const ClockShell: React.FC = () => {
     back();
   };
 
-  const updateAlarmDraft = (changes: Partial<Alarm>) => {
+  const updateAlarmDraft = useCallback((changes: Partial<Alarm>) => {
     setEditingAlarm(current => ({ ...current, ...changes }));
-  };
+  }, []);
+
+  const handleShiftChange = useCallback((shift: NonNullable<Alarm['shift']>) => {
+    setEditingAlarm(current => ({ ...current, repeat: 'shift', shift }));
+  }, []);
 
   const handleToggleAlarm = (id: string) => {
     toggleAlarm(id);
@@ -280,10 +284,30 @@ const ClockShell: React.FC = () => {
           closeBind={bindBack()}
           onChange={updateAlarmDraft}
           onSave={handleSaveAlarm}
-          shiftBind={bindNav(routes.alarm, { search: { sheet: 'shift' } })}
           repeatBind={bindNav(routes.alarm, { search: { sheet: 'repeat' } })}
         />
       ) : null}
+
+      {sheet === 'editor' && sheetParams.get('shiftPicker') === 'day' && editingAlarm.repeat === 'shift' && editingAlarm.shift && (() => {
+        const idx = Number(sheetParams.get('day') ?? -1);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= editingAlarm.shift.days.length) return null;
+        return (
+          <ShiftDayDialog
+            key={idx}
+            index={idx}
+            initial={editingAlarm.shift.days[idx]}
+            fallback={{ hour: editingAlarm.hour, minute: editingAlarm.minute }}
+            closeBind={bindBack()}
+            onSave={day => {
+              handleShiftChange({
+                ...editingAlarm.shift!,
+                days: editingAlarm.shift!.days.map((entry, i) => (i === idx ? day : entry)),
+              });
+              back();
+            }}
+          />
+        );
+      })()}
 
       {showRepeat ? (
         <RepeatSelectorSheet
@@ -295,22 +319,27 @@ const ClockShell: React.FC = () => {
       ) : null}
 
       {sheet === 'custom' && (
-        <CustomRepeatSheet days={editingAlarm.daysOfWeek} closeBind={bindBack()} onSave={daysOfWeek => {
-          updateAlarmDraft({ repeat: 'custom', daysOfWeek });
-          back();
-        }} />
+        <CustomRepeatSheet
+          days={editingAlarm.repeat === 'custom' ? editingAlarm.daysOfWeek : undefined}
+          closeBind={bindBack()}
+          onChange={daysOfWeek => {
+            if (daysOfWeek.length > 0) {
+              updateAlarmDraft({ repeat: 'custom', daysOfWeek });
+            } else {
+              updateAlarmDraft({ repeat: 'once', daysOfWeek: [] });
+            }
+          }}
+        />
       )}
 
       {sheet === 'shift' && (
         <ShiftRepeatSheet
           schedule={editingAlarm.shift}
+          active={editingAlarm.repeat === 'shift'}
           time={{ hour: editingAlarm.hour, minute: editingAlarm.minute }}
           picker={sheetParams.get('shiftPicker')}
           dayIndex={Number(sheetParams.get('day') ?? -1)}
-          onSave={shift => {
-            updateAlarmDraft({ repeat: 'shift', shift });
-            back();
-          }}
+          onChange={handleShiftChange}
         />
       )}
 

@@ -56,6 +56,7 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   alarm_shift_cycle: 'Shift cycle',
   alarm_shift_start: 'Cycle start date',
   alarm_shift_day: 'Day {day}',
+  alarm_shift_day_today: 'Day {day} | Today',
   alarm_shift_cycle_days: '{days} days',
   alarm_shift_rest: 'Rest',
   alarm_shift_rest_toggle: 'Rest (no alarm)',
@@ -87,5 +88,7 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   toolbar_add: 'Add',
   toolbar_delete: 'Delete',
   cancel: 'Cancel',
+  confirm: 'OK',
+  back: 'Back',
   timezone_exists_toast: 'This timezone already exists.',
 };

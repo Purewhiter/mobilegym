@@ -17,7 +17,13 @@ export const WheelColumn: React.FC<{
   medium?: boolean;
   /** 循环滚轮：首尾相接（时 00 接 23，分 00 接 59） */
   wrap?: boolean;
-}> = ({ value, options, onChange, large, medium, wrap }) => {
+  /** 底部弹窗滚轮样式：高亮项主题蓝色，非高亮浅灰 */
+  accent?: boolean;
+  /** 高亮项右侧单位（如 年/月/日/时/分） */
+  unit?: string;
+  /** 是否补零为两位（默认 true；年份、轮班天数可设为 false） */
+  pad?: boolean;
+}> = ({ value, options, onChange, large, medium, wrap, accent, unit, pad = true }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const itemHeight = large ? dimens.wheel_item_height_large : medium ? dimens.wheel_item_height_medium : dimens.wheel_item_height_small;
   const displayOptions = wrap
@@ -152,20 +158,33 @@ export const WheelColumn: React.FC<{
   }, [value, options, scrollIndexForValue, itemHeight]);
 
   const padHeight = large ? dimens.wheel_pad_height_large : medium ? dimens.wheel_pad_height_medium : dimens.wheel_pad_height_small;
-  const cellClass = large ? 'h-(--app-wheel-item-height-large) text-[42px]' : medium ? 'h-(--app-wheel-item-height-medium) text-[36px]' : 'h-(--app-wheel-item-height-small) text-[28px]';
+  const cellClass = large ? 'h-(--app-wheel-item-height-large) text-[42px]' : medium ? 'h-(--app-wheel-item-height-medium) text-[36px]' : 'h-(--app-wheel-item-height-small) text-[26px]';
   const sizeClass = large ? 'w-(--app-wheel-width-large) h-(--app-wheel-height-large)' : medium ? 'w-(--app-wheel-width-medium) h-(--app-wheel-height-medium)' : 'w-(--app-wheel-width-small) h-(--app-wheel-height-small)';
+  const formatOption = (n: number) => (pad ? pad2(n) : String(n));
 
   return (
     <div className={`overflow-y-scroll no-scrollbar ${sizeClass}`} ref={containerRef} data-scroll-container="clock-wheel" data-scroll-direction="vertical">
       <div style={{ height: padHeight }} />
-      {displayOptions.map((option, index) => (
-        <div
-          key={wrap ? `disp-${index}-${option}` : option}
-          className={`flex items-center justify-center ${cellClass} ${option === value ? 'text-black font-medium' : 'text-gray-300'}`}
-        >
-          {pad2(option)}
-        </div>
-      ))}
+      {displayOptions.map((option, index) => {
+        const active = option === value;
+        const activeClass = accent
+          ? 'text-app-primary font-medium'
+          : 'text-black font-medium';
+        const inactiveClass = accent
+          ? 'text-gray-400 text-[20px]'
+          : 'text-gray-300';
+        return (
+          <div
+            key={wrap ? `disp-${index}-${option}` : option}
+            className={`flex items-center justify-center ${cellClass} ${active ? activeClass : inactiveClass}`}
+          >
+            <span>{formatOption(option)}</span>
+            {active && unit ? (
+              <span className="text-[12px] font-normal ml-1 self-start mt-3 text-app-primary">{unit}</span>
+            ) : null}
+          </div>
+        );
+      })}
       <div style={{ height: padHeight }} />
     </div>
   );

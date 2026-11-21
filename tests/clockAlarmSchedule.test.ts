@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fromLocalParts } from '../os/TimeService';
 import type { Alarm } from '../system/Clock/types';
-import { alarmWeekdayMask, getAlarmTime, getNextTrigger } from '../system/Clock/utils';
+import { alarmWeekdayMask, getAlarmTime, getNextTrigger, getShiftTodayIndex } from '../system/Clock/utils';
 
 const oneTime: Alarm = {
   id: 'trip', hour: 4, minute: 36, repeat: 'once', enabled: true, vibrate: true, autoDelete: false,
@@ -45,5 +45,16 @@ describe('Clock alarm schedules', () => {
     expect(getNextTrigger({ ...oneTime, repeat: 'shift', shift: {
       startDate: '2026-11-21', days: [null, null],
     } }, november(14))).toBeNull();
+  });
+
+  it('identifies which shift cycle day matches today', () => {
+    const shift = {
+      startDate: '2026-11-21',
+      days: [{ hour: 7, minute: 0 }, { hour: 8, minute: 0 }, null, { hour: 9, minute: 0 }],
+    };
+    expect(getShiftTodayIndex(shift, november(20))).toBe(-1);
+    expect(getShiftTodayIndex(shift, november(21))).toBe(0);
+    expect(getShiftTodayIndex(shift, november(22))).toBe(1);
+    expect(getShiftTodayIndex(shift, november(25))).toBe(0);
   });
 });

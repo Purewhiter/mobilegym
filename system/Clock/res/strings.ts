@@ -57,6 +57,7 @@ export const strings = {
   alarm_shift_cycle: '轮班周期',
   alarm_shift_start: '轮班开始日',
   alarm_shift_day: '第{day}天',
+  alarm_shift_day_today: '第{day}天 | 今天',
   alarm_shift_cycle_days: '{days}天',
   alarm_shift_rest: '休息',
   alarm_shift_rest_toggle: '休息（不响铃）',
@@ -88,6 +89,8 @@ export const strings = {
   toolbar_add: '添加',
   toolbar_delete: '删除',
   cancel: '取消',
+  confirm: '确定',
+  back: '返回',
   timezone_exists_toast: '该时区已存在。',
 } as const;
 
