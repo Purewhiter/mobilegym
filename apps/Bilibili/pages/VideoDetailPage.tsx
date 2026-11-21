@@ -218,6 +218,7 @@ export const VideoDetailPage: React.FC = () => {
 
     const [longPressProgress, setLongPressProgress] = useState(0);
     const animationFrameRef = useRef<any>(null);
+    const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isLongPressTriggeredRef = useRef(false);
     const isPressingRef = useRef(false);
     const [toast, setToast] = useState<{ show: boolean, msg: string }>({ show: false, msg: '' });
@@ -317,16 +318,43 @@ export const VideoDetailPage: React.FC = () => {
         if (!showFavSheet) setPendingFolderId(null);
     }, [showFavSheet]);
 
+    const clearLikePressTimers = () => {
+        if (animationFrameRef.current) {
+            cancelAnimationFrame(animationFrameRef.current);
+            animationFrameRef.current = null;
+        }
+        if (longPressTimerRef.current) {
+            clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+        }
+    };
+
     const handleLikeStart = (e: React.PointerEvent) => {
         // Prevent default browser actions if needed, but scrolling is important.
         // Usually Pointer Events are fine. 
         isLongPressTriggeredRef.current = false;
         isPressingRef.current = true;
-
-        if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+        clearLikePressTimers();
 
         const startTime = realNow();
-        const duration = 800;
+        // Keep well below the 800ms default LONG_PRESS action duration so
+        // triple-like triggers reliably without racing pointerup.
+        const duration = 600;
+        const videoId = video!.id;
+
+        const triggerTriple = () => {
+            if (!isPressingRef.current || isLongPressTriggeredRef.current) return;
+            isLongPressTriggeredRef.current = true;
+            isPressingRef.current = false;
+            clearLikePressTimers();
+            void tripleAction(videoId).then(res => {
+                if (res.msg) showToast(res.msg);
+            });
+            setLongPressProgress(0);
+        };
+
+        // Timer guarantees trigger even if rAF is delayed in a busy headless tab.
+        longPressTimerRef.current = setTimeout(triggerTriple, duration);
 
         const animate = () => {
             if (!isPressingRef.current) return;
@@ -336,12 +364,7 @@ export const VideoDetailPage: React.FC = () => {
             setLongPressProgress(p);
 
             if (p >= 100) {
-                isLongPressTriggeredRef.current = true;
-                isPressingRef.current = false; // Stop pressing
-                void tripleAction(video!.id).then(res => {
-                    if (res.msg) showToast(res.msg);
-                });
-                setLongPressProgress(0);
+                triggerTriple();
                 return;
             }
             animationFrameRef.current = requestAnimationFrame(animate);
@@ -351,9 +374,7 @@ export const VideoDetailPage: React.FC = () => {
 
     const handleLikeEnd = (e: React.PointerEvent) => {
         isPressingRef.current = false;
-        if (animationFrameRef.current) {
-            cancelAnimationFrame(animationFrameRef.current);
-        }
+        clearLikePressTimers();
         setLongPressProgress(0);
 
         // Click Logic
@@ -366,9 +387,7 @@ export const VideoDetailPage: React.FC = () => {
     const handleLikeCancel = (e: React.PointerEvent) => {
         isPressingRef.current = false;
         isLongPressTriggeredRef.current = false;
-        if (animationFrameRef.current) {
-            cancelAnimationFrame(animationFrameRef.current);
-        }
+        clearLikePressTimers();
         setLongPressProgress(0);
     };
 
@@ -486,6 +505,8 @@ export const VideoDetailPage: React.FC = () => {
     useEffect(() => {
         return () => {
             if (favToastTimerRef.current) clearTimeout(favToastTimerRef.current);
+            if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+            if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
         };
     }, []);
 
