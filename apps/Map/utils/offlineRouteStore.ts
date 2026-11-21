@@ -2,6 +2,7 @@
  * 离线路线快照：routes.json + localStorage 增量；起终点需在快照区域内匹配。
  */
 import type { Locale } from '../../../os/locale';
+import { holdBusy } from '@/os/idle';
 import type { OfflinePlaceRow } from './offlinePlaceStore';
 import { OFFLINE_SNAPSHOT_MAX_M } from './offlinePlaceStore';
 
@@ -103,13 +104,16 @@ async function loadRoutesSnapshot(): Promise<RoutesSnapshot | null> {
       (m) => (m.default ?? m) as RoutesSnapshot,
       () => null,
     );
+    holdBusy(routesSnapshotPromise);
   }
   return routesSnapshotPromise;
 }
 
 async function loadPlacesForMatch(): Promise<Record<string, OfflinePlaceRow> | null> {
   try {
-    const m = await import('../data/places.json');
+    const load = import('../data/places.json');
+    holdBusy(load);
+    const m = await load;
     const snap = (m.default ?? m) as { places?: Record<string, OfflinePlaceRow> };
     return snap.places ?? null;
   } catch {

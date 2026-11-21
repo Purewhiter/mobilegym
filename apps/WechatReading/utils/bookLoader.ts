@@ -1,3 +1,4 @@
+import { holdBusy } from '@/os/idle';
 import { parseBook } from './bookParser';
 import type { ParsedBook } from '../data/types';
 
@@ -20,7 +21,9 @@ export async function loadBook(filename: string): Promise<ParsedBook | null> {
   const key = findModuleKey(filename);
   if (!key) return null;
 
-  const raw = await bookModules[key]();
+  const load = bookModules[key]();
+  holdBusy(load);
+  const raw = await load;
   const parsed = parseBook(raw);
   cache.set(filename, parsed);
   return parsed;

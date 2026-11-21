@@ -2,6 +2,7 @@
  * 离线 POI：查询顺序为 **localStorage 增量（搜索 + 详情）→ 静态 places.json → 在线**（由调用方处理在线）。
  * 与快照中心距离超过 OFFLINE_SNAPSHOT_MAX_M 时不使用离线搜索，避免错误区域结果。
  */
+import { holdBusy } from '../../../os/idle';
 import { getDate as timeGetDate } from '../../../os/TimeService';
 import type { Locale } from '../../../os/locale';
 import type { PlaceSearchResult } from './placeSearch';
@@ -86,6 +87,7 @@ async function loadPlacesSnapshot(): Promise<PlacesSnapshot | null> {
       (m) => (m.default ?? m) as PlacesSnapshot,
       () => null,
     );
+    holdBusy(placesSnapshotPromise);
   }
   return placesSnapshotPromise;
 }
