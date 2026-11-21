@@ -8,9 +8,11 @@ type XImageProps = {
   active?: boolean;
 };
 
+const isExternalRemoteUrl = (url?: string | null) => Boolean(url && /^https?:\/\//i.test(url));
+
 const getProxiedUrl = (url?: string | null) => {
   if (!url) return undefined;
-  if (/^https?:\/\//i.test(url)) {
+  if (isExternalRemoteUrl(url)) {
     return `/api/gw/proxy?url=${encodeURIComponent(url)}`;
   }
   return url;
@@ -80,6 +82,7 @@ type XVideoProps = {
 };
 
 export function XVideo({ src, poster, className, active = true, autoLoad = false }: XVideoProps) {
+  const isExternalRemote = isExternalRemoteUrl(src);
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [hasError, setHasError] = React.useState(false);
@@ -91,7 +94,9 @@ export function XVideo({ src, poster, className, active = true, autoLoad = false
   const displaySrc = useProxy ? getProxiedUrl(src) : src;
   const displayPoster = useProxy ? getProxiedUrl(poster) : poster;
   const referrerPolicy = src?.includes('twimg.com') && !useProxy ? 'no-referrer' : undefined;
-  const containerClassName = ['relative w-full overflow-hidden bg-app-bg', className].filter(Boolean).join(' ');
+  // Lock aspect-[2/1] across placeholder, loading, playing, and error states so
+  // remote video latency/502 failures never cause layout shifts in feed cards.
+  const containerClassName = ['relative w-full aspect-[2/1] overflow-hidden bg-app-bg', className].filter(Boolean).join(' ');
 
   // Only a new source resets the player: a page kept on the back stack (ActivityRouteHost)
   // runs its effects again when shown, and should come back as it was left.
@@ -121,9 +126,14 @@ export function XVideo({ src, poster, className, active = true, autoLoad = false
     const observer = new IntersectionObserver((entries) => {
       const entry = entries[0];
       if (entry.isIntersecting) {
-        loadTimer = setTimeout(() => {
-          setLoaded(true);
-        }, 500);
+        // Only auto-load local/mirrored videos on scroll. Unmirrored remote
+        // URLs (e.g. video.twimg.com) stay on the deterministic preview card
+        // until explicitly clicked, avoiding offline 502s and settle stalls.
+        if (!isExternalRemote && !loaded) {
+          loadTimer = setTimeout(() => {
+            setLoaded(true);
+          }, 500);
+        }
 
         if (loaded && videoRef.current && videoRef.current.paused) {
           videoRef.current.play().catch(() => {});
@@ -144,7 +154,7 @@ export function XVideo({ src, poster, className, active = true, autoLoad = false
         videoRef.current.pause();
       }
     };
-  }, [active, loaded]);
+  }, [active, isExternalRemote, loaded]);
 
   React.useEffect(() => {
     if (active && loaded && videoRef.current && !isInteracting) {
@@ -156,11 +166,11 @@ export function XVideo({ src, poster, className, active = true, autoLoad = false
 
   if (hasError) {
     return (
-      <div className={`${containerClassName} flex flex-col items-center justify-center min-h-[200px]`}>
+      <div className={`${containerClassName} flex flex-col items-center justify-center`}>
         {poster && <img src={displayPoster || poster} className="absolute inset-0 w-full h-full object-cover opacity-50 blur-sm" alt="" />}
-        <div className="relative z-10 flex flex-col items-center gap-3 p-4 bg-black/60 rounded-xl backdrop-blur-sm">
+        <div className="relative z-10 flex flex-col items-center gap-2 p-3 bg-black/60 rounded-xl backdrop-blur-sm">
           <div className="text-gray-200 text-sm font-medium">{s.media_video_load_failed}</div>
-          <a className="px-4 py-2 rounded-full bg-blue-500 text-white text-sm font-bold hover:bg-blue-600 transition-colors" href={src} target="_blank" rel="noreferrer">
+          <a className="px-4 py-1.5 rounded-full bg-blue-500 text-white text-sm font-bold hover:bg-blue-600 transition-colors" href={src} target="_blank" rel="noreferrer">
             {s.media_video_open_new_window}
           </a>
         </div>
@@ -170,11 +180,11 @@ export function XVideo({ src, poster, className, active = true, autoLoad = false
 
   if (!loaded) {
     return (
-      <div ref={containerRef} className={`${containerClassName} flex flex-col items-center justify-center min-h-[200px] cursor-pointer group`} onClick={() => setLoaded(true)}>
+      <div ref={containerRef} className={`${containerClassName} flex flex-col items-center justify-center cursor-pointer group`} onClick={() => setLoaded(true)}>
         {poster ? (
           <img src={displayPoster || poster} className="absolute inset-0 w-full h-full object-cover" alt="" />
         ) : (
-          <div className="absolute inset-0 bg-gray-100 animate-pulse" />
+          <div className={`absolute inset-0 bg-gray-100 ${isExternalRemote ? '' : 'animate-pulse'}`} />
         )}
 
         <div className="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition-colors" />
