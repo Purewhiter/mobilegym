@@ -27,6 +27,7 @@
 
 ## 📰 动态
 
+- **`2026-11-23`** 🚀 `v0.2.0` + `data-v0.2.0` —— 引入共享 **Device Server** 架构（`device/`）、类 Fragment 路由栈（`ActivityRouteHost`）、Redmi HyperOS 状态栏/导航栏、离线镜像的 X / Reddit 媒体数据集（`data-v0.2.0`）以及多项任务与判题对齐。详见 [`CHANGELOG.md`](CHANGELOG.md)。
 - **`2026-08-21`** 🎉 我们的论文被 **EMNLP 2026 Main Conference** 接收。
 - **`2026-06-27`** 🚀 发布 `v0.1.0`版本 —— **在线 RL 训练代码**（[`mobilegym-rl/`](mobilegym-rl)）已开源。首个稳定版本，推荐用于实验。
 - **`2026-05`** 🎉 代码、benchmark 与 Sim-to-Real 配方正式开源。
@@ -162,10 +163,13 @@ npm install
 pip install -r bench_env/requirements.txt
 playwright install chromium
 
-# 配套数据集（≈1.9 GB：合成的 Bilibili / 小红书 / eBay / Spotify / 地图 / 主题 / 壁纸 等）
-curl -L -o mobilegym-data.tar.gz \
-  https://github.com/Purewhiter/mobilegym/releases/download/data-v0.1.0/mobilegym-data-v0.1.0.tar.gz
-tar -xzf mobilegym-data.tar.gz && rm mobilegym-data.tar.gz
+# 配套数据集（data-v0.2.0，两包合计 ≈3.0 GB：
+#   core ≈1.96 GB：Bilibili / 小红书 / eBay / Spotify / 地图 / 主题 / 壁纸
+#   social ≈1.05 GB：本地镜像的 X 与 Reddit 媒体）
+curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-core.tar.gz
+curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-social.tar.gz
+tar -xzf mobilegym-data-v0.2.0-core.tar.gz && tar -xzf mobilegym-data-v0.2.0-social.tar.gz
+rm mobilegym-data-v0.2.0-core.tar.gz mobilegym-data-v0.2.0-social.tar.gz
 ```
 
 > 需要 **Node ≥ 22** 和 **Python ≥ 3.11**，推荐用 conda 环境。
@@ -181,7 +185,7 @@ tar -xzf mobilegym-data.tar.gz && rm mobilegym-data.tar.gz
 | 🤖 单 Agent 评测（≤ 8 并行） | `npm run build && npm run preview -- --port 4173` | `http://localhost:4173` |
 | 🚀 大规模 benchmark / RL（≥ 8 并行） | `./scripts/server/start_nginx_gateway.sh`（见下方） | `https://localhost:4180` |
 
-> 🚀 **大规模 benchmark / RL —— 用 nginx gateway。** `npm run preview` 仍然是单进程，过 8 个并行 rollout 就会成为瓶颈。仓库自带一个一键脚本，会构建 `dist/`、生成自签名证书并启动 nginx（HTTP/2、8 个 worker）+ API gateway：
+> 🚀 **大规模 benchmark / RL —— 用 nginx gateway。** `npm run preview` 仍然是单进程，过 8 个并行 rollout 就会成为瓶颈。仓库自带一个一键脚本，会生成自签名证书并启动 nginx（HTTP/2、8 个 worker）+ API gateway + 多分片 Device Server（`DEVICE_WORKERS`，默认 2 个）：
 >
 > ```bash
 > conda install -c conda-forge nginx                # 一次性安装，如果还没装
@@ -367,6 +371,7 @@ apps/MyApp/
 | 架构总览（三层栈叙述版） | [docs/platform/architecture.md](docs/platform/architecture.md) |
 | App module contract（一个 App 如何接入 OS） | [docs/platform/app/module-contract.md](docs/platform/app/module-contract.md) |
 | 状态与数据模型 | [docs/platform/state/model.md](docs/platform/state/model.md) |
+| Device Server（会话状态、只读目录、虚拟文件系统、`DeviceView`） | [docs/platform/state/device-server.md](docs/platform/state/device-server.md) |
 | 任务编写 | [bench_env/docs/task/TASK_AUTHORING_GUIDE.md](bench_env/docs/task/TASK_AUTHORING_GUIDE.md) |
 | 任务代码规范 | [bench_env/docs/task/TASK_CODE_SPEC.md](bench_env/docs/task/TASK_CODE_SPEC.md) |
 | 给自己写的判题打测试 | [bench_env/docs/task/TASK_TESTING_GUIDE.md](bench_env/docs/task/TASK_TESTING_GUIDE.md) |
@@ -385,6 +390,7 @@ mobilegym/
 ├── os/                 # OS 层机制（SystemShell、TaskManager、services、managers）
 ├── apps/               # 用户向日常 App（微信、支付宝、Bilibili、…）
 ├── system/             # 系统 App（设置、通讯录、答题卡、…）
+├── device/             # 共享 Device Server（按会话隔离的状态、目录、虚拟文件系统、blobs）
 ├── bench_env/          # 评测与 RL 环境（Python + Playwright）
 │   ├── task/           # 任务模板，按 suite 组织
 │   ├── agent/          # Adapter：autoglm / uitars / venus / gui_owl / generic / …
@@ -406,7 +412,7 @@ mobilegym/
 MobileGym 采用**双 license** 设计 —— 再分发前请同时阅读两份。
 
 - 🛠️ **代码** → [`LICENSE`](LICENSE) —— **Apache License 2.0**。
-  MobileGym 主工程源码（`os/`、`apps/`、`system/`、`bench_env/`、`scripts/`、`docs/`）。
+  MobileGym 主工程源码（`os/`、`apps/`、`system/`、`device/`、`bench_env/`、`scripts/`、`docs/`）。
 - 🧪 **训练代码** → [`mobilegym-rl/LICENSE`](mobilegym-rl/LICENSE) —— **Apache License 2.0**。
   `mobilegym-rl/` 下的在线 RL pipeline；其中 vendored 第三方组件保留其上游声明 / license。
 - 📚 **数据与内容** → [`LICENSE-DATA`](LICENSE-DATA) —— **CC BY-NC 4.0**。

@@ -14,7 +14,7 @@ This guide walks you from a fresh clone to a fully evaluated task in about 10 mi
 ## Install
 
 ```bash
-git clone https://github.com/<YOUR_ORG>/mobilegym.git
+git clone https://github.com/Purewhiter/mobilegym.git
 cd mobilegym
 
 # Front-end / simulator
@@ -24,13 +24,16 @@ npm install
 pip install -r bench_env/requirements.txt
 playwright install chromium
 
-# Companion dataset (~1.9 GB: synthetic Bilibili / RedNote / eBay / Spotify / Maps / themes / wallpapers; CC BY-NC 4.0)
-curl -L -o mobilegym-data.tar.gz \
-  https://github.com/Purewhiter/mobilegym/releases/download/data-v0.1.0/mobilegym-data-v0.1.0.tar.gz
-tar -xzf mobilegym-data.tar.gz && rm mobilegym-data.tar.gz
+# Companion dataset (data-v0.2.0, ~3.0 GB total across two archives; CC BY-NC 4.0:
+#   core ~1.96 GB: Bilibili / RedNote / eBay / Spotify / Maps / themes / wallpapers
+#   social ~1.05 GB: mirrored X & Reddit media)
+curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-core.tar.gz
+curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-social.tar.gz
+tar -xzf mobilegym-data-v0.2.0-core.tar.gz && tar -xzf mobilegym-data-v0.2.0-social.tar.gz
+rm mobilegym-data-v0.2.0-core.tar.gz mobilegym-data-v0.2.0-social.tar.gz
 ```
 
-> Without the dataset, most simulated apps (Bilibili, RedNote, eBay, Spotify, Map, ThemeStore) will render empty. Alternatively set `VITE_CDN_BASE` to a URL that serves these files (the deployed demo uses a CDN mirror).
+> Without the dataset, most simulated apps (Bilibili, RedNote, X, Reddit, eBay, Spotify, Map, ThemeStore) will render empty or missing images. Alternatively set `VITE_CDN_BASE` to a URL that serves these files (the deployed demo uses a CDN mirror).
 
 ## Configure simulator keys (optional)
 
@@ -175,13 +178,14 @@ This flag only affects the Playwright browser's outbound requests; the agent pro
 If you just want every command in one block:
 
 ```bash
-git clone https://github.com/<YOUR_ORG>/mobilegym.git && cd mobilegym
+git clone https://github.com/Purewhiter/mobilegym.git && cd mobilegym
 npm install
 pip install -r bench_env/requirements.txt && playwright install chromium
 
-curl -L -o mobilegym-data.tar.gz \
-  https://github.com/Purewhiter/mobilegym/releases/download/data-v0.1.0/mobilegym-data-v0.1.0.tar.gz
-tar -xzf mobilegym-data.tar.gz && rm mobilegym-data.tar.gz
+curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-core.tar.gz
+curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-social.tar.gz
+tar -xzf mobilegym-data-v0.2.0-core.tar.gz && tar -xzf mobilegym-data-v0.2.0-social.tar.gz
+rm mobilegym-data-v0.2.0-core.tar.gz mobilegym-data-v0.2.0-social.tar.gz
 
 npm run dev &                                              # http://localhost:3000
 

@@ -30,6 +30,7 @@ https://github.com/user-attachments/assets/73bad0c9-7f55-42a2-8e4e-30149b4dfb33
 
 ## 📰 News
 
+- **`2026-11-23`** 🚀 `v0.2.0` + `data-v0.2.0` — shared **device server** architecture (`device/`), Fragment-like back stacks (`ActivityRouteHost`), Redmi HyperOS chrome, mirrored offline X & Reddit media (`data-v0.2.0`), and task/judge alignments. See [`CHANGELOG.md`](CHANGELOG.md).
 - **`2026-08-21`** 🎉 Our paper has been accepted to the **EMNLP 2026 Main Conference**.
 - **`2026-06-27`** 🚀 `v0.1.0` released — our first stable release, now shipping the **online RL training code** ([`mobilegym-rl/`](mobilegym-rl)). Recommended version for running experiments.
 - **`2026-05`** 🎉 Code and benchmark released.
@@ -152,10 +153,13 @@ npm install
 pip install -r bench_env/requirements.txt
 playwright install chromium
 
-# Companion dataset (~1.9 GB: synthetic Bilibili / RedNote / eBay / Spotify / Maps / themes / wallpapers)
-curl -L -o mobilegym-data.tar.gz \
-  https://github.com/Purewhiter/mobilegym/releases/download/data-v0.1.0/mobilegym-data-v0.1.0.tar.gz
-tar -xzf mobilegym-data.tar.gz && rm mobilegym-data.tar.gz
+# Companion dataset (data-v0.2.0, ~3.0 GB total across two archives:
+#   core ~1.96 GB: Bilibili / RedNote / eBay / Spotify / Maps / themes / wallpapers
+#   social ~1.05 GB: mirrored X & Reddit media)
+curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-core.tar.gz
+curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-social.tar.gz
+tar -xzf mobilegym-data-v0.2.0-core.tar.gz && tar -xzf mobilegym-data-v0.2.0-social.tar.gz
+rm mobilegym-data-v0.2.0-core.tar.gz mobilegym-data-v0.2.0-social.tar.gz
 ```
 
 > Requires **Node ≥ 22** and **Python ≥ 3.11**. Conda env recommended.
@@ -175,7 +179,7 @@ Pick the right serving mode for what you're doing:
 | 🤖 Single-agent evaluation (≤ 8 parallel) | `npm run build && npm run preview -- --port 4173`     | `http://localhost:4173`  |
 | 🚀 Heavy benchmark / RL (≥ 8 parallel)    | `./scripts/server/start_nginx_gateway.sh` (see below) | `https://localhost:4180` |
 
-> 🚀 **Heavy benchmark / RL — the nginx gateway.** `npm run preview` is still single-process and tops out around 8 parallel rollouts. For more, the repo ships a one-shot script that builds `dist/`, generates a self-signed cert, and starts nginx (HTTP/2, 8 workers) + an API gateway:
+> 🚀 **Heavy benchmark / RL — the nginx gateway.** `npm run preview` is still single-process and tops out around 8 parallel rollouts. For more, the repo ships a one-shot script that generates a self-signed cert and starts nginx (HTTP/2, 8 workers) + the API gateway + sharded device-server workers (`DEVICE_WORKERS`, default 2):
 >
 > ```bash
 > conda install -c conda-forge nginx                # one-time, if not already installed
@@ -365,6 +369,7 @@ Point your coding agent at this repo — [AGENTS.md](AGENTS.md) already mandates
 | Architecture overview (3-layer narrative)                            | [docs/platform/architecture.md](docs/platform/architecture.md)                             |
 | App module contract (how an app integrates with the OS)              | [docs/platform/app/module-contract.md](docs/platform/app/module-contract.md)               |
 | State & data model                                                   | [docs/platform/state/model.md](docs/platform/state/model.md)                               |
+| Device server (sessions, catalogs, virtual FS, `DeviceView`)         | [docs/platform/state/device-server.md](docs/platform/state/device-server.md)               |
 | Task authoring                                                       | [bench_env/docs/task/TASK_AUTHORING_GUIDE.md](bench_env/docs/task/TASK_AUTHORING_GUIDE.md) |
 | Task code spec                                                       | [bench_env/docs/task/TASK_CODE_SPEC.md](bench_env/docs/task/TASK_CODE_SPEC.md)             |
 | Test the judge you wrote                                             | [bench_env/docs/task/TASK_TESTING_GUIDE.md](bench_env/docs/task/TASK_TESTING_GUIDE.md)     |
@@ -383,6 +388,7 @@ mobilegym/
 ├── os/                 # OS-level mechanisms (SystemShell, TaskManager, services, managers)
 ├── apps/               # User-facing daily apps (WeChat, Alipay, Bilibili, …)
 ├── system/             # System apps (Settings, Contacts, AnswerSheet, …)
+├── device/             # Shared device server (per-session state, catalogs, virtual FS, blobs)
 ├── bench_env/          # Benchmark & RL environment (Python + Playwright)
 │   ├── task/           # task templates, organized by suite
 │   ├── agent/          # Adapters: autoglm, uitars, venus, gui_owl, generic, …
@@ -404,7 +410,7 @@ mobilegym/
 MobileGym uses **two licenses** by design — please read both before redistributing.
 
 - 🛠️ **Code** → [`LICENSE`](LICENSE) — **Apache License 2.0**.
-  Core MobileGym source files (`os/`, `apps/`, `system/`, `bench_env/`, `scripts/`, `docs/`).
+  Core MobileGym source files (`os/`, `apps/`, `system/`, `device/`, `bench_env/`, `scripts/`, `docs/`).
 - 🧪 **Training code** → [`mobilegym-rl/LICENSE`](mobilegym-rl/LICENSE) — **Apache License 2.0**.
   Online RL pipeline under `mobilegym-rl/`; vendored third-party components retain their upstream notices / licenses where provided.
 - 📚 **Data & content** → [`LICENSE-DATA`](LICENSE-DATA) — **CC BY-NC 4.0**.

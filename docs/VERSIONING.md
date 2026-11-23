@@ -10,7 +10,7 @@ MobileGym versions four things separately, because they break comparability in d
 |---|---|---|---|
 | **Harness** | `bench_env/` runtime — runner, env, agent adapters, judging engine, CLI | `HARNESS_VERSION` in [`bench_env/version.py`](../bench_env/version.py) | git tag `vX.Y.Z` + GitHub release |
 | **Task set** | Benchmark content — task definitions, prompt templates, parameter enums, expected answers, judging criteria, `expected_changes` whitelists | `TASKSET_VERSION` in [`bench_env/version.py`](../bench_env/version.py) | same `vX.Y.Z` release, stated explicitly in the notes |
-| **Simulator** | The simulated device — `os/`, `apps/`, `system/`. App behavior, OS services, navigation | `SIM_VERSION` in [`bench_env/version.py`](../bench_env/version.py), tracking `package.json` | same `vX.Y.Z` release |
+| **Simulator** | The simulated device — `os/`, `apps/`, `system/`, `device/`. App behavior, device server, OS services, navigation | `SIM_VERSION` in [`bench_env/version.py`](../bench_env/version.py), tracking `package.json` | same `vX.Y.Z` release |
 | **Data** | Companion dataset — app fixtures, media, snapshots | `DATA_VERSION` in [`bench_env/version.py`](../bench_env/version.py) | git tag `data-vX.Y.Z` + GitHub release carrying the tarball |
 
 ### Why the simulator is its own axis
@@ -79,7 +79,7 @@ Anything marked "can move a score" also needs a **`[score-affecting]`** entry in
 
 A `data-vX.Y.Z` tag is only meaningful with a GitHub release carrying the tarball — the docs link to the release asset, not the git ref. Do not create the tag without the release.
 
-Current dataset release: **`data-v0.1.0`** — the only dataset release, and the only one the docs should link to.
+Current dataset release: **`data-v0.2.0`** — distributed as two self-contained tarballs (`mobilegym-data-v0.2.0-core.tar.gz` + `mobilegym-data-v0.2.0-social.tar.gz`, split to stay under GitHub Releases' 2 GiB per-asset limit) that both extract into `mobilegym-data/`. All user-facing docs should link to `data-v0.2.0`. Earlier release `data-v0.1.0` matches `v0.1.0` (it predates the mirrored X and Reddit media).
 
 A legacy `data-v1.0` tag was removed in v0.1.1. It predated `data-v0.1.0` despite the higher number, had no GitHub release behind it, and the `curl` commands pointing at its download URL were returning 404. It also happened to be the only remote ref keeping the repository's pre-squash history reachable, so the tag [`pre-squash-history`](https://github.com/Purewhiter/mobilegym/tree/pre-squash-history) was pushed at the same commit before removing it. That tag is a history anchor, not a release — nothing should link to it.
 

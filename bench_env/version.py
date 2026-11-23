@@ -13,7 +13,7 @@ different reasons and break comparability in different ways:
   the number a leaderboard row must cite.** Any change that can move an
   agent's score on any task bumps it.
 - ``SIM_VERSION`` — the simulated device itself: ``os/``, ``apps/``,
-  ``system/``. This is the environment the agent acts in and the judge reads
+  ``system/``, ``device/``. This is the environment the agent acts in and the judge reads
   state out of, so an app behavior change moves scores as surely as a task
   change does, without touching a single task file. Tracks ``package.json``.
 - ``DATA_VERSION`` — the companion dataset release the task set is calibrated
@@ -33,10 +33,10 @@ import hashlib
 import subprocess
 from pathlib import Path
 
-HARNESS_VERSION = "0.1.0"
-TASKSET_VERSION = "0.1.0"
-SIM_VERSION = "0.1.0"
-DATA_VERSION = "0.1.0"
+HARNESS_VERSION = "0.2.0"
+TASKSET_VERSION = "0.2.0"
+SIM_VERSION = "0.2.0"
+DATA_VERSION = "0.2.0"
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -145,7 +145,7 @@ def diff_sha(diff: bytes | None) -> str | None:
 #: Paths whose contents can change what a run does. Counting untracked files
 #: across the whole checkout is worthless -- a working tree carries thousands
 #: of scratch artifacts -- so the signal is scoped to code the runtime imports.
-_CODE_PATHS = ("bench_env", "os", "apps", "system")
+_CODE_PATHS = ("bench_env", "os", "apps", "system", "device")
 
 
 def untracked_code_count() -> int | None:
