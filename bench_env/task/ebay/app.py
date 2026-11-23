@@ -177,19 +177,15 @@ def resolve_products(state: dict[str, Any] | None = None) -> list[Product]:
     """Return effective eBay products for *state* (catalog + per-session `products` overlay).
 
     When a device server is configured and `state` carries a `products` overlay,
-    delegates to `DeviceView("ebay", state).query("search", ...)` so judges and
-    the app share one merge path. Falls back to the identical overlay merge in
-    Python for offline unit tests without a running device server.
+    delegates to `DeviceView("ebay", state).query("viewProducts", {})` so judges
+    and the app share one merge path. Falls back to the identical overlay merge
+    in Python for offline unit tests without a running device server.
     """
     if not isinstance(state, dict) or state.get("products") is None:
         return PRODUCTS
     overrides = state.get("products")
     if device_view.is_configured():
-        result = DeviceView("ebay", state).query(
-            "search",
-            {"query": "", "sortOption": "bestMatch"},
-        )
-        raw_products = result.get("products") if isinstance(result, dict) else None
+        raw_products = DeviceView("ebay", state).query("viewProducts", {})
         if isinstance(raw_products, list):
             return [_product_from_dict(item) for item in raw_products if isinstance(item, dict)]
 

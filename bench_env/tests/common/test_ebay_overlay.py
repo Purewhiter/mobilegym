@@ -27,37 +27,35 @@ def test_ebay_resolve_products_uses_device_view_when_configured(monkeypatch):
         seen["app_id"] = self.app_id
         seen["name"] = name
         seen["args"] = args
-        return {
-            "products": [
-                {
-                    "id": "custom_1",
-                    "title": "Override 耳机",
-                    "categoryId": "electronics",
-                    "categoryLabel": "电子产品",
-                    "typeId": "headphone",
-                    "typeLabel": "耳机",
-                    "brand": "Sony",
-                    "condition": "全新",
-                    "price": 1.25,
-                    "originalPrice": None,
-                    "shipping": 0.0,
-                    "freeShipping": True,
-                    "buyingFormat": "buyItNow",
-                    "dateListed": 1,
-                    "endingSoon": 1,
-                    "distanceKm": 10,
-                    "location": "欧洲",
-                    "sales": None,
-                    "isSponsored": False,
-                    "image": "",
-                }
-            ]
-        }
+        return [
+            {
+                "id": "custom_1",
+                "title": "Override 耳机",
+                "categoryId": "electronics",
+                "categoryLabel": "电子产品",
+                "typeId": "headphone",
+                "typeLabel": "耳机",
+                "brand": "Sony",
+                "condition": "全新",
+                "price": 1.25,
+                "originalPrice": None,
+                "shipping": 0.0,
+                "freeShipping": True,
+                "buyingFormat": "buyItNow",
+                "dateListed": 1,
+                "endingSoon": 1,
+                "distanceKm": 10,
+                "location": "欧洲",
+                "sales": None,
+                "isSponsored": False,
+                "image": "",
+            }
+        ]
 
     monkeypatch.setattr(device_view.DeviceView, "query", fake_query)
     items = resolve_products({"products": {"1": {"price": 1.25}}})
     assert seen["app_id"] == "ebay"
-    assert seen["name"] == "search"
+    assert seen["name"] == "viewProducts"
     assert len(items) == 1
     assert items[0].id == "custom_1"
     assert items[0].total_cost == 1.25

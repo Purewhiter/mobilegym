@@ -133,9 +133,34 @@ const commands: AppModule<EbayDeviceState>['commands'] = {
 
 // ── Queries ─────────────────────────────────────────────────────────
 
+function normalizeSearchParams(args: Record<string, unknown>): EbaySearchParams {
+  const priceRange = (args.priceRange && typeof args.priceRange === 'object')
+    ? args.priceRange as { min?: unknown; max?: unknown }
+    : {};
+  return {
+    searchQuery: typeof args.searchQuery === 'string'
+      ? args.searchQuery
+      : (typeof args.query === 'string' ? args.query : ''),
+    buyingFormat: (args.buyingFormat as EbaySearchParams['buyingFormat']) ?? 'all',
+    selectedCategoryId: (args.selectedCategoryId as string | null) ?? null,
+    selectedBrands: Array.isArray(args.selectedBrands) ? args.selectedBrands.map(String) : [],
+    selectedLocation: (args.selectedLocation as string | null) ?? null,
+    freeShippingOnly: Boolean(args.freeShippingOnly),
+    selectedConditions: Array.isArray(args.selectedConditions) ? args.selectedConditions.map(String) : [],
+    priceRange: {
+      min: typeof priceRange.min === 'string' ? priceRange.min : '',
+      max: typeof priceRange.max === 'string' ? priceRange.max : '',
+    },
+    sortOption: (args.sortOption as EbaySearchParams['sortOption']) ?? 'bestMatch',
+    ...(args.limit !== undefined ? { limit: Number(args.limit) } : {}),
+  };
+}
+
 const queries: AppModule<EbayDeviceState>['queries'] = {
   /** Search results and filter-drawer counts (layered with per-session `products` overrides). */
-  search: (ctx, args) => searchEbayProducts(resolveEffectiveProducts(ctx), args as unknown as EbaySearchParams),
+  search: (ctx, args) => searchEbayProducts(resolveEffectiveProducts(ctx), normalizeSearchParams(args)),
+  /** Effective catalog merged with per-session `products` overrides (used by judges/samplers via DeviceView). */
+  viewProducts: (ctx) => resolveEffectiveProducts(ctx),
   product: (ctx, args) => resolveSingleProduct(ctx, String(args.id ?? '')),
   categories: (ctx) => extras(ctx).categories,
 };

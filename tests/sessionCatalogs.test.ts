@@ -155,15 +155,20 @@ describe('session catalog imports', () => {
     expect(server.exportState(session, 'railway12306')).toMatchObject({ orders: [order] });
   });
 
-  it('reads the same Ebay product overlay in search and detail', () => {
+  it('reads the same Ebay product overlay in search, viewProducts, and detail', () => {
     const session = server.createSession();
     server.importState(session, 'ebay', { products: { '1': { title: 'Session fan', price: 17 }, '2': null } });
     const args = { searchQuery: 'Session fan', buyingFormat: 'all', selectedBrands: [], selectedConditions: [],
       selectedCategoryId: null, selectedLocation: null, priceRange: { min: '', max: '' }, sortOption: 'bestMatch' };
     const search = server.runQuery(session, 'ebay', 'search', args) as EbaySearchResult;
+    const partialSearch = server.runQuery(session, 'ebay', 'search', { searchQuery: 'Session fan' }) as EbaySearchResult;
+    const viewed = server.runQuery(session, 'ebay', 'viewProducts', {}) as Array<{ id: string; title: string; price: number }>;
     const product = server.runQuery(session, 'ebay', 'product', { id: '1' });
     expect(product).toMatchObject({ title: 'Session fan', price: 17, brand: 'Dyson' });
     expect(search.products).toEqual([product]);
+    expect(partialSearch.products).toEqual([product]);
+    expect(viewed.find(p => p.id === '1')).toEqual(product);
+    expect(viewed.find(p => p.id === '2')).toBeUndefined();
     expect(server.runQuery(session, 'ebay', 'product', { id: '2' })).toBeNull();
   });
 });
