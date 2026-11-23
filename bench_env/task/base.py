@@ -626,7 +626,9 @@ class BaseTask(ABC):
         with sw.phase("post_sample"):
             if not skip_state_dependent:
                 await self._post_sample(env)
-        
+            if hasattr(env, "wait_idle"):
+                await env.wait_idle()
+
         # 7. Return initial observation
         with sw.phase("init_obs"):
             obs = await env.get_observation()

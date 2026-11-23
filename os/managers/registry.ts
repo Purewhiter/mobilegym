@@ -206,6 +206,26 @@ export function setTelephonyOverrides(patch: TelephonyOverrides): void {
   emitChange();
 }
 
+export function snapshotScenarioOverrides(): ScenarioOverrides {
+  return {
+    build: { ...buildOverrides },
+    telephony: {
+      ...(telephonyOverrides.sims ? { sims: cloneSims(telephonyOverrides.sims) } : {}),
+      ...(telephonyOverrides.defaultDataSim !== undefined ? { defaultDataSim: telephonyOverrides.defaultDataSim } : {}),
+    },
+  };
+}
+
+export function restoreScenarioOverrides(snapshot: ScenarioOverrides): void {
+  buildOverrides = { ...(snapshot.build ?? {}) };
+  telephonyOverrides = {
+    ...(snapshot.telephony?.sims ? { sims: cloneSims(snapshot.telephony.sims) } : {}),
+    ...(snapshot.telephony?.defaultDataSim !== undefined ? { defaultDataSim: snapshot.telephony.defaultDataSim } : {}),
+  };
+  persistScenarioOverrides();
+  emitChange();
+}
+
 export function subscribePreferenceChanges(listener: ChangeListener): () => void {
   changeListeners.add(listener);
   return () => changeListeners.delete(listener);

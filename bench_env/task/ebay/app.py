@@ -8,9 +8,12 @@ import json
 import math
 import re
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal
 
+from bench_env.env import device_view
+from bench_env.env.device_view import DeviceView
 from bench_env.task.base import BaseApp
 from bench_env.task.common_tasks import match_value, normalize_text
 
@@ -111,38 +114,106 @@ ROOT = Path(__file__).resolve().parents[3]
 PRODUCTS_PATH = ROOT / "apps" / "Ebay" / "data" / "products.json"
 
 
+def _product_from_dict(item: dict[str, Any]) -> Product:
+    return Product(
+        id=str(item["id"]),
+        title=str(item["title"]),
+        categoryId=str(item["categoryId"]),
+        categoryLabel=str(item.get("categoryLabel") or ""),
+        typeId=str(item["typeId"]),
+        typeLabel=str(item.get("typeLabel") or ""),
+        brand=str(item["brand"]),
+        condition=str(item["condition"]),
+        price=float(item["price"]),
+        originalPrice=float(item["originalPrice"]) if item.get("originalPrice") is not None else None,
+        shipping=float(item["shipping"]),
+        freeShipping=bool(item["freeShipping"]),
+        buyingFormat=str(item["buyingFormat"]),  # type: ignore[assignment]
+        dateListed=int(item["dateListed"]),
+        endingSoon=int(item["endingSoon"]),
+        distanceKm=int(item["distanceKm"]),
+        location=str(item["location"]),
+        sales=str(item["sales"]) if item.get("sales") else None,
+        isSponsored=bool(item["isSponsored"]) if item.get("isSponsored") is not None else None,
+        image=str(item.get("image") or ""),
+    )
+
+
+def _product_to_dict(product: Product) -> dict[str, Any]:
+    return {
+        "id": product.id,
+        "title": product.title,
+        "categoryId": product.categoryId,
+        "categoryLabel": product.categoryLabel,
+        "typeId": product.typeId,
+        "typeLabel": product.typeLabel,
+        "brand": product.brand,
+        "condition": product.condition,
+        "price": product.price,
+        "originalPrice": product.originalPrice,
+        "shipping": product.shipping,
+        "freeShipping": product.freeShipping,
+        "buyingFormat": product.buyingFormat,
+        "dateListed": product.dateListed,
+        "endingSoon": product.endingSoon,
+        "distanceKm": product.distanceKm,
+        "location": product.location,
+        "sales": product.sales,
+        "isSponsored": product.isSponsored,
+        "image": product.image,
+    }
+
+
 def load_products() -> list[Product]:
     raw = json.loads(PRODUCTS_PATH.read_text(encoding="utf-8"))
-    products: list[Product] = []
-    for item in raw:
-        products.append(
-            Product(
-                id=str(item["id"]),
-                title=str(item["title"]),
-                categoryId=str(item["categoryId"]),
-                categoryLabel=str(item.get("categoryLabel") or ""),
-                typeId=str(item["typeId"]),
-                typeLabel=str(item.get("typeLabel") or ""),
-                brand=str(item["brand"]),
-                condition=str(item["condition"]),
-                price=float(item["price"]),
-                originalPrice=float(item["originalPrice"]) if item.get("originalPrice") is not None else None,
-                shipping=float(item["shipping"]),
-                freeShipping=bool(item["freeShipping"]),
-                buyingFormat=str(item["buyingFormat"]),  # type: ignore[assignment]
-                dateListed=int(item["dateListed"]),
-                endingSoon=int(item["endingSoon"]),
-                distanceKm=int(item["distanceKm"]),
-                location=str(item["location"]),
-                sales=str(item["sales"]) if item.get("sales") else None,
-                isSponsored=bool(item["isSponsored"]) if item.get("isSponsored") is not None else None,
-                image=str(item["image"]),
-            )
-        )
-    return products
+    return [_product_from_dict(item) for item in raw]
 
 
 PRODUCTS: list[Product] = load_products()
+_PRODUCTS_BY_ID: dict[str, Product] = {p.id: p for p in PRODUCTS}
+
+
+def resolve_products(state: dict[str, Any] | None = None) -> list[Product]:
+    """Return effective eBay products for *state* (catalog + per-session `products` overlay).
+
+    When a device server is configured and `state` carries a `products` overlay,
+    delegates to `DeviceView("ebay", state).query("search", ...)` so judges and
+    the app share one merge path. Falls back to the identical overlay merge in
+    Python for offline unit tests without a running device server.
+    """
+    if not isinstance(state, dict) or state.get("products") is None:
+        return PRODUCTS
+    overrides = state.get("products")
+    if device_view.is_configured():
+        result = DeviceView("ebay", state).query(
+            "search",
+            {"query": "", "sortOption": "bestMatch"},
+        )
+        raw_products = result.get("products") if isinstance(result, dict) else None
+        if isinstance(raw_products, list):
+            return [_product_from_dict(item) for item in raw_products if isinstance(item, dict)]
+
+    if isinstance(overrides, list):
+        return [_product_from_dict(item) for item in overrides if isinstance(item, dict)]
+    if not isinstance(overrides, dict):
+        return PRODUCTS
+
+    merged: list[Product] = []
+    for base in PRODUCTS:
+        if base.id not in overrides:
+            merged.append(base)
+            continue
+        patch = overrides[base.id]
+        if patch is None:
+            continue
+        if isinstance(patch, dict):
+            combined = {**_product_to_dict(base), **patch, "id": base.id}
+            merged.append(_product_from_dict(combined))
+    for pid, patch in overrides.items():
+        if pid in _PRODUCTS_BY_ID or not isinstance(patch, dict):
+            continue
+        merged.append(_product_from_dict({**patch, "id": str(pid)}))
+    return merged
 
 # Mirrors apps/Ebay/pages/SearchPage.tsx COUNTRY_TO_CONTINENT
 COUNTRY_TO_CONTINENT: dict[str, str] = {
@@ -186,10 +257,12 @@ def filter_products(
     free_shipping_only: bool = False,
     min_total: float | None = None,
     max_total: float | None = None,
+    products: list[Product] | None = None,
 ) -> list[Product]:
     query = _normalize_search_text((query or "").strip())
     result: list[Product] = []
-    for product in PRODUCTS:
+    source = PRODUCTS if products is None else products
+    for product in source:
         if category_id and product.categoryId != category_id:
             continue
         if brand and product.brand != brand:
@@ -243,6 +316,7 @@ def expect_top(
     min_total: float | None = None,
     max_total: float | None = None,
     n: int = 1,
+    products: list[Product] | None = None,
 ) -> list[Product]:
     filtered = filter_products(
         query=query,
@@ -254,6 +328,7 @@ def expect_top(
         free_shipping_only=free_shipping_only,
         min_total=min_total,
         max_total=max_total,
+        products=products,
     )
     sorted_list = sort_products(filtered, sort_id)
     if len(sorted_list) < n:
@@ -356,6 +431,7 @@ def expect_count(
     free_shipping_only: bool = False,
     min_total: float | None = None,
     max_total: float | None = None,
+    products: list[Product] | None = None,
 ) -> int:
     return len(
         filter_products(
@@ -368,6 +444,7 @@ def expect_count(
             free_shipping_only=free_shipping_only,
             min_total=min_total,
             max_total=max_total,
+            products=products,
         )
     )
 
@@ -638,6 +715,10 @@ class Ebay(BaseApp):
             return cur
         return None
 
+    @cached_property
+    def products(self) -> list[Product]:
+        return resolve_products(self._state)
+
     def cheapest_product(
         self,
         *,
@@ -654,6 +735,7 @@ class Ebay(BaseApp):
             brand=brand,
             sort_id="priceLow",
             n=1,
+            products=self.products,
         )[0]
 
     def check_search_snapshot(
@@ -809,15 +891,16 @@ class Ebay(BaseApp):
         condition: str | None = None,
         location: str | None = None,
         sort_id: SortId = "priceLow",
+        products: list[Product] | None = None,
     ) -> tuple[float, float]:
         """Return (first_total, second_total) in yuan for two queries."""
         first = expect_top(
             query=q1, condition=condition, location=location,
-            sort_id=sort_id, n=1,
+            sort_id=sort_id, n=1, products=products,
         )[0]
         second = expect_top(
             query=q2, condition=condition, location=location,
-            sort_id=sort_id, n=1,
+            sort_id=sort_id, n=1, products=products,
         )[0]
         return (
             round(first.total_cost, 2),
@@ -829,6 +912,7 @@ class Ebay(BaseApp):
     @staticmethod
     def sample_brand_location_case(env_state: dict[str, Any], rng: Any) -> dict[str, Any]:
         """Shared sampler for brand+location filtered searches (count / cheapest tasks)."""
+        effective = resolve_products(env_state.get("apps", {}).get("ebay"))
         candidates = [
             {"query": "耳机", "brand": "Sony", "location": "欧洲", "condition": "全新"},
             {"query": "运动鞋", "brand": "Nike", "location": "欧洲", "condition": "全新"},
@@ -838,7 +922,8 @@ class Ebay(BaseApp):
         valid = [
             c for c in candidates
             if expect_count(query=c["query"], brand=c["brand"],
-                            condition=c["condition"], location=c["location"]) > 0
+                            condition=c["condition"], location=c["location"],
+                            products=effective) > 0
         ]
         return rng.choice(valid or candidates)
 
@@ -856,6 +941,7 @@ class Ebay(BaseApp):
 
     @staticmethod
     def sample_range_case(env_state: dict[str, Any], rng: Any) -> dict[str, Any]:
+        effective = resolve_products(env_state.get("apps", {}).get("ebay"))
         base_candidates = [
             {"query": "运动鞋", "brand": "Nike", "location": "欧洲", "condition": "全新"},
             {"query": "耳机", "brand": "Sony", "location": "欧洲", "condition": "全新"},
@@ -866,6 +952,7 @@ class Ebay(BaseApp):
             products = filter_products(
                 query=c["query"], brand=c["brand"],
                 condition=c["condition"], location=c["location"],
+                products=effective,
             )
             if not products:
                 continue
@@ -878,6 +965,7 @@ class Ebay(BaseApp):
                     query=c["query"], brand=c["brand"],
                     condition=c["condition"], location=c["location"],
                     min_total=lo, max_total=hi,
+                    products=effective,
                 )
                 if cnt > 0:
                     valid_cases.append({**c, "price_min": str(lo), "price_max": str(hi)})
@@ -892,6 +980,7 @@ class Ebay(BaseApp):
     @staticmethod
     def sample_compare_counts_groups(env_state: dict[str, Any], rng: Any) -> dict[str, Any]:
         """Sampler for L4 two-group count comparison tasks."""
+        effective = resolve_products(env_state.get("apps", {}).get("ebay"))
         candidates = [
             {"query": "耳机", "brand": "Sony", "location": "欧洲", "condition": "全新"},
             {"query": "运动鞋", "brand": "Nike", "location": "欧洲", "condition": "全新"},
@@ -902,6 +991,7 @@ class Ebay(BaseApp):
             products = filter_products(
                 query=c["query"], brand=c["brand"],
                 condition=c["condition"], location=c["location"],
+                products=effective,
             )
             if not products:
                 return None
@@ -911,7 +1001,8 @@ class Ebay(BaseApp):
                 lo, hi = max(0, pick - span), pick + span
                 if expect_count(query=c["query"], brand=c["brand"],
                                 condition=c["condition"], location=c["location"],
-                                min_total=lo, max_total=hi) > 0:
+                                min_total=lo, max_total=hi,
+                                products=effective) > 0:
                     return {**c, "price_min": str(lo), "price_max": str(hi)}
             return None
 

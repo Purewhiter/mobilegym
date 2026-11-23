@@ -49,15 +49,20 @@ export interface CommandInput {
   now: number;
 }
 
+export interface ExportStateOptions {
+  /** True when returning a mirror update after a command (heavy blobs may be omitted). */
+  forMirror?: boolean;
+}
+
 export interface AppModule<S> {
   appId: string;
   loadCatalog(root: string): Catalog;
   /** Called after any state change so derived overlay records stay current. */
   materialize(ctx: AppContext<S>): void;
-  /** Snapshot exposed through `__SIM__.getState().apps[appId]`. */
-  exportState(ctx: AppContext<S>): unknown;
+  /** Snapshot exposed through `__SIM__.getState().apps[appId]` and `GET .../state`. */
+  exportState(ctx: AppContext<S>, options?: ExportStateOptions): unknown;
   /** Replace the app state from an external snapshot (task setup, client bootstrap). */
-  importState(raw: unknown, catalog: Catalog): S;
+  importState(raw: unknown, catalog: Catalog, session?: Session): S;
   /**
    * State for a session that was never seeded. Set it for apps whose queries
    * read only the catalog (their page store is not device-backed), so those
@@ -110,6 +115,27 @@ export class Session {
     const id = `b${(this.nextBlobSeq++).toString(36)}`;
     this.blobs.set(id, { data, type, referenced: false });
     return id;
+  }
+
+  /**
+   * Restore a blob under its original id (used when importing a snapshot into
+   * a new session). Advances `nextBlobSeq` past any `b<n>` id so later uploads
+   * never collide with restored ids.
+   */
+  restoreBlob(id: string, data: Uint8Array, type: string): void {
+    const existing = this.blobs.get(id);
+    const existingSize = existing ? existing.data.length : 0;
+    if (this.blobBytes() - existingSize + data.length > MAX_SESSION_BLOB_BYTES) {
+      throw new DeviceError(413, `session ${this.id} exceeds ${MAX_SESSION_BLOB_BYTES} bytes of file content`);
+    }
+    this.blobs.set(id, { data, type, referenced: false });
+    const match = /^b([0-9a-z]+)$/.exec(id);
+    if (match) {
+      const parsed = parseInt(match[1], 36);
+      if (Number.isFinite(parsed) && parsed >= this.nextBlobSeq) {
+        this.nextBlobSeq = parsed + 1;
+      }
+    }
   }
 
   blobBytes(): number {
@@ -208,7 +234,7 @@ export class DeviceServer {
 
   importState(session: Session, appId: string, raw: unknown): unknown {
     const module = this.module(appId);
-    const slot: AppSlot = { state: module.importState(raw, this.catalog(module)), overlay: new Map() };
+    const slot: AppSlot = { state: module.importState(raw, this.catalog(module), session), overlay: new Map() };
     const ctx = this.context(session, module, slot);
     module.materialize(ctx);
     const state = module.exportState(ctx);
@@ -238,7 +264,7 @@ export class DeviceServer {
     const ctx = this.context(session, module, next);
     const result = command(ctx, args, input);
     module.materialize(ctx);
-    const state = module.exportState(ctx);
+    const state = module.exportState(ctx, { forMirror: true });
     next.state = ctx.state;
     session.apps.set(appId, next);
     session.version += 1;

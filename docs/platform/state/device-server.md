@@ -25,9 +25,9 @@ The providers and Map migrate existing browser state on their first sync. The ol
 
 | App shape | Use | Examples |
 |---|---|---|
-| Large read-only catalog, user state on top | App module with `loadCatalog` + queries; store actions call `command(...)` | RedBook, Bilibili, Railway12306, Reddit, X, Ebay |
+| Large read-only catalog, user state on top | App module with `loadCatalog` + queries; store actions call `command(...)` | RedBook, Bilibili, Railway12306, Reddit, X, Ebay, Weather |
 | Taps that must see the previous tap at once (toggles, players) | `optimistic(apply, name, ...args)`; put the transition in a pure module shared by page and server | Spotify (`apps/Spotify/logic.ts`), settings toggles |
-| State logic that stays on the page, small data | `createDeviceAppStore(..., { syncSetState: true })`; nothing to register on the server | Weather, WeChat, Alipay, Map, system apps |
+| State logic that stays on the page, small data | `createDeviceAppStore(..., { syncSetState: true })`; nothing to register on the server | WeChat, Alipay, Map, system apps |
 
 With `syncSetState` the page is the authority: every write (`setState`, or `set` inside an action) applies at once and schedules a save of the server fields as they are when the save runs. A write that changes only `localKeys` is not saved. Actions stay synchronous; migrating such an app only swaps `createAppStoreWithActions` for `createDeviceAppStore`. Keys the app used to leave out of persistence (`partialize`) become `localKeys`.
 
@@ -42,7 +42,7 @@ The benchmark waits for `__SIM__.waitForStateCommit()` before capturing the fina
 - **A command that toggles derives the new value on the server** (or through `optimistic`); never send `!currentValue` read from the mirror without `optimistic`, or two quick taps send the same value.
 - **Submits that navigate away await the command** and go through `os/hooks/useSubmitOnce`, so a second tap does not submit twice and a late answer does not navigate after the user left.
 - **Pages fetch what they show, not the catalog.** A list page asks for one page of results (`feed`, `feedPage`), a detail page for one record, a search for its hits; the module assembles them (X: `apps/X/device/views.ts`, one query per hook in `apps/X/data/view.ts`). Values that depend on the page's clock or locale (X display times) are passed in as query arguments or filled in on the page.
-- **Catalog and state are merged in one place: the app's device module.** Judges and samplers read merged records through `DeviceView` (RedBook, X and Reddit expose `view*` / `feed*` queries for this); they never load catalog JSON and re-derive the merge in Python. When the page merges too, it calls the same pure functions as the module (`apps/X/utils/runtimePostResolver.ts`, `apps/Reddit/utils/view.ts`).
+- **Catalog and state are merged in one place: the app's device module.** Judges and samplers read merged records through `DeviceView` (RedBook, X, Reddit, and Ebay expose `view*` / `feed*` / `search` queries for this); they never load catalog JSON and re-derive the merge in Python. When the page merges too, it calls the same pure functions as the module (`apps/X/utils/runtimePostResolver.ts`, `apps/Reddit/utils/view.ts`).
 - **Catalog URLs the server returns are final** (CDN and `/@app-assets/` bases are module options); see [`../app/media-assets.md`](../app/media-assets.md).
 - **A command replaces state and records, never changes them in place** (`ctx.state = { ...ctx.state, ... }`, `ctx.put(...)` with a new record). A command that throws leaves the session as it was, which works by keeping the old state object.
 - **Commands carry the page's clock.** `POST .../commands/:name` without a numeric `now` is refused (400); the server never stamps a command with its own time.

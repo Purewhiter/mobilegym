@@ -266,7 +266,7 @@
       return await action(win, win.__SIM__.getState());
     } catch (error) {
       setStudioStatus(error?.message || 'Power on the phone first.', 'error');
-      throw error;
+      return undefined;
     }
   }
 
@@ -435,10 +435,10 @@
     };
   }
 
-  function applyLocaleToSimulator(win, locale) {
+  async function applyLocaleToSimulator(win, locale) {
     if (!win?.__OS__?.locale?.setLocale || !win?.__SIM__?.setState) return;
     win.__OS__.locale.setLocale(locale);
-    win.__SIM__.setState({ apps: buildLocaleAppPatch(locale) }, { deep: true });
+    await win.__SIM__.setState({ apps: buildLocaleAppPatch(locale) }, { deep: true });
     // setState marks every patched app in `_benchmarkPatchedApps`, which RedBook
     // reads at mount to skip its async entity-data load (see RedBookApp.tsx).
     // The language patch is cosmetic — it shouldn't suppress data loading. Drop
@@ -454,11 +454,11 @@
     return active?.dataset?.languageChoice === 'en' ? 'en' : 'zh-Hans';
   }
 
-  function applyLanguage(win) {
+  async function applyLanguage(win) {
     const locale = getSelectedLanguageChoice();
     writeStoredLocale(locale);
     updateLanguageUI(locale);
-    applyLocaleToSimulator(win, locale);
+    await applyLocaleToSimulator(win, locale);
     setStudioStatus(`Phone language set to ${locale === 'en' ? 'English' : '中文'}.`, 'ok');
   }
 
@@ -516,7 +516,7 @@
     }
     writeSnapshots(snapshots);
     refreshSnapshotSelect(id);
-    win.__SIM__.setState({
+    await win.__SIM__.setState({
       os: snapshot.state?.os || {},
       apps: appsPatch,
     }, { deep: false });
@@ -567,7 +567,7 @@
     syncStudioFromState();
   }
 
-  function applyDeviceBattery(win) {
+  async function applyDeviceBattery(win) {
     const percent = Math.round(clampNumber($('studio-device-battery-level').value, 0, 100, 80));
     const status = $('studio-device-battery-status').value;
     const battery = {
@@ -575,7 +575,7 @@
       charging: status === 'charging' || status === 'fast',
       fastCharging: status === 'fast',
     };
-    win.__SIM__.setState({
+    await win.__SIM__.setState({
       os: {
         hardware: { battery },
         settings: {
@@ -628,7 +628,7 @@
     return { contact, contacts, chats };
   }
 
-  function insertWechatMessage(win, state) {
+  async function insertWechatMessage(win, state) {
     const { contact, contacts, chats } = getWechatSelection(state);
     const nowTs = readLocalDatetimeInput('studio-wechat-time', getStateTime(state));
     const message = {
@@ -655,11 +655,11 @@
         };
     const nextContacts = contacts.some((item) => item.wxid === contact.wxid) ? contacts : [contact, ...contacts];
     const nextChats = [nextChat, ...chats.filter((item) => item.id !== contact.wxid)];
-    win.__SIM__.setState({ apps: { wechat: { contacts: nextContacts, chats: nextChats } } }, { deep: true });
+    await win.__SIM__.setState({ apps: { wechat: { contacts: nextContacts, chats: nextChats } } }, { deep: true });
     setStudioStatus(`WeChat message inserted for ${contact.name}.`, 'ok');
   }
 
-  function addWechatContact(win, state) {
+  async function addWechatContact(win, state) {
     const wechat = state.apps?.wechat || {};
     const contacts = Array.isArray(wechat.contacts) ? wechat.contacts : [];
     const name = cleanText($('studio-wechat-new-name').value, '林小雨', 40);
@@ -685,22 +685,22 @@
       aiConfig: { enabled: false },
     };
     const nextContacts = [contact, ...contacts.filter((item) => item.wxid !== wxid)];
-    win.__SIM__.setState({ apps: { wechat: { contacts: nextContacts } } }, { deep: true });
+    await win.__SIM__.setState({ apps: { wechat: { contacts: nextContacts } } }, { deep: true });
     setStudioStatus(`WeChat contact added: ${name}.`, 'ok');
     syncStudioFromState();
   }
 
-  function setAlipayBalance(win, state) {
+  async function setAlipayBalance(win, state) {
     const alipay = state.apps?.alipay || {};
     const balance = {
       ...(alipay.balance || {}),
       total: money($('studio-alipay-balance').value, 520.13),
     };
-    win.__SIM__.setState({ apps: { alipay: { balance } } }, { deep: true });
+    await win.__SIM__.setState({ apps: { alipay: { balance } } }, { deep: true });
     setStudioStatus(`Alipay balance set to ${balance.total}.`, 'ok');
   }
 
-  function addAlipayBill(win, state) {
+  async function addAlipayBill(win, state) {
     const alipay = state.apps?.alipay || {};
     const nowTs = getStateTime(state);
     const amount = Math.abs(money($('studio-alipay-amount').value, 32));
@@ -726,7 +726,7 @@
       merchantOrderId: `MDEMO${nowTs}`,
     };
     const transferRecords = Array.isArray(alipay.transferRecords) ? alipay.transferRecords : [];
-    win.__SIM__.setState({
+    await win.__SIM__.setState({
       apps: {
         alipay: {
           transferRecords: [record, ...transferRecords],
@@ -774,7 +774,7 @@
     setStudioStatus(`Incoming SMS received from ${sender}.`, 'ok');
   }
 
-  function addRailwayOrder(win, state) {
+  async function addRailwayOrder(win, state) {
     const railway = state.apps?.railway12306 || {};
     const nowTs = getStateTime(state);
     const trainNo = cleanText($('studio-railway-train').value, 'G123', 20);
@@ -808,7 +808,7 @@
       }],
     };
 
-    win.__SIM__.setState({
+    await win.__SIM__.setState({
       apps: {
         railway12306: {
           orders: [order, ...orders],
@@ -841,7 +841,7 @@
     return                  { category: '严重污染',   level: '6' };
   }
 
-  function applyWeatherNow(win, state) {
+  async function applyWeatherNow(win, state) {
     const located = state.apps?.weather?.bundlesByCityId?.located;
     if (!located?.bundle) {
       setStudioStatus('Located bundle not loaded yet — open Weather first to populate.', 'warn');
@@ -862,7 +862,7 @@
       idx === 0 ? { ...day, tempMax: high, tempMin: low } : day,
     );
 
-    win.__SIM__.setState({
+    await win.__SIM__.setState({
       apps: {
         weather: {
           selectedCityId: 'located',
@@ -993,16 +993,16 @@
     iframe.addEventListener('load', () => patchSimulatorScrollPropagation(iframe));
     iframe.addEventListener('load', () => {
       waitForSimulator()
-        .then((win) => {
+        .then(async (win) => {
           // Only re-apply when the visitor has explicitly picked a language.
           // Without an explicit choice, leave each app on its natural default
           // (Map's null follows OS, Alipay's 'zh-CN', RedBook's 'zh-CN', etc.).
           const stored = readStoredLocale();
-          if (stored) applyLocaleToSimulator(win, stored);
+          if (stored) await applyLocaleToSimulator(win, stored);
           syncStudioFromState();
           setStudioStatus('Simulator ready. Pick a scenario to apply.', 'ok');
         })
-        .catch(() => setStudioStatus('Simulator is still loading. Try again in a moment.', 'warn'));
+        .catch((error) => setStudioStatus(error?.message || 'Simulator is still loading. Try again in a moment.', 'warn'));
     });
     offBtn.classList.remove('hidden');
     offBtn.classList.add('inline-flex');

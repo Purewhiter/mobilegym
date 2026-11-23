@@ -115,7 +115,10 @@ class SearchFirstResult(CriteriaTask):
         return [field]
 
     def get_answer(self, input: JudgeInput) -> Any:
-        product = expect_top(query=self.p.query, sort_id="bestMatch", n=1)[0]
+        ebay = Ebay(input.apps.get("ebay") or input.apps_init.get("ebay") or {})
+        product = expect_top(
+            query=self.p.query, sort_id="bestMatch", n=1, products=ebay.products
+        )[0]
         if self.p.metric == "title":
             return product.title
         return round(product.total_cost, 2)
@@ -154,9 +157,11 @@ class CountSonyHeadphonesEurope(BaseTask):
     answer_fields = [{"type": "number", "label": "商品数量"}]
 
     def get_answer(self, input: JudgeInput) -> Any:
+        ebay = Ebay(input.apps.get("ebay") or input.apps_init.get("ebay") or {})
         return expect_count(
             query=self.p.query, brand=self.p.brand,
             condition=self.p.condition, location=self.p.location,
+            products=ebay.products,
         )
 
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
@@ -203,10 +208,12 @@ class CountNikeSneakersInRange(BaseTask):
     answer_fields = [{"type": "number", "label": "商品数量"}]
 
     def get_answer(self, input: JudgeInput) -> Any:
+        ebay = Ebay(input.apps.get("ebay") or input.apps_init.get("ebay") or {})
         return expect_count(
             query=self.p.query, brand=self.p.brand,
             condition=self.p.condition, location=self.p.location,
             min_total=float(self.p.price_min), max_total=float(self.p.price_max),
+            products=ebay.products,
         )
 
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
@@ -312,6 +319,7 @@ class CompareTwoProductPrices(BaseTask):
         t1, t2 = Ebay.compare_top_totals(
             self.p.item1, self.p.item2,
             condition="全新", location="亚洲", sort_id=self.p.sort_id,
+            products=ebay.products,
         )
         if self.p.sort_id == "priceLow":
             winner = self.p.item1 if t1 < t2 else (self.p.item2 if t2 < t1 else "相同")
@@ -392,10 +400,12 @@ class CompareTwoGroupCounts(BaseTask):
         c1 = expect_count(
             query=self.p.query1, brand=self.p.brand1, condition=self.p.condition1,
             location=self.p.location1, min_total=int(self.p.price_min1), max_total=int(self.p.price_max1),
+            products=ebay.products,
         )
         c2 = expect_count(
             query=self.p.query2, brand=self.p.brand2, condition=self.p.condition2,
             location=self.p.location2, min_total=int(self.p.price_min2), max_total=int(self.p.price_max2),
+            products=ebay.products,
         )
         if snap1 and isinstance(snap1.get("resultsCount"), (int, float)):
             c1 = int(snap1["resultsCount"])

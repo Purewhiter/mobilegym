@@ -5,7 +5,7 @@
 
 import { getStateSetter, getStore } from '../createAppStore';
 import { idleState, waitForIdle } from '../idle';
-import { deviceQueryFailures, waitForStateCommit } from '../device/deviceStore';
+import { deviceQueryFailures, ensureDeviceSynced, waitForStateCommit } from '../device/deviceStore';
 import { endPersistReset, flushAll } from '../debouncedPersist';
 import { getTimeConfig, now, formatTime, formatDate, getDayOfWeek } from '../TimeService';
 import * as RandomService from '../RandomService';
@@ -22,8 +22,9 @@ import { deriveRunningApps, getActiveAppId } from '../taskUtils';
 import PackageManagerService from '../PackageManagerService';
 import { TaskManager } from '../TaskManager';
 import {
-  applyOsStatePatch,
+  applyOsStatePatchWithRollback,
   buildSimState,
+  type OsPatchHandle,
 } from '../simState';
 import { runAppDataLoaderModule } from '../appDataLoaderReady';
 import { getRouteTable, matchRoute } from '../navigation/routeTables';
@@ -217,58 +218,151 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
           return result;
         };
   
-        // Device-backed apps and providers apply patches asynchronously (sync, merge, push to the server).
-        const pending: Promise<void>[] = [];
+        const stripFunctions = (state: Record<string, any>): Record<string, any> => {
+          const out: Record<string, any> = {};
+          for (const [k, v] of Object.entries(state)) {
+            if (typeof v !== 'function') out[k] = v;
+          }
+          return out;
+        };
 
         // Every app with state registers its store at startup (OSContext imports all
         // state.ts eagerly), so a patch for an app without one has nowhere to go.
         // Refuse it before applying anything: silently dropping it would leave a
         // task's setup or criteria inversion unapplied.
+        const appEntries: Array<[string, any]> = [];
         if (patch.apps && typeof patch.apps === 'object') {
-          const unknown = Object.entries(patch.apps)
-            .filter(([appId, appPatch]) => appPatch !== undefined && appPatch !== null && !getStore(appId))
-            .map(([appId]) => appId);
+          const unknown: string[] = [];
+          for (const [appId, appPatch] of Object.entries(patch.apps)) {
+            if (appPatch === undefined || appPatch === null) continue;
+            if (!getStore(appId)) unknown.push(appId);
+            else appEntries.push([appId, appPatch]);
+          }
           if (unknown.length) {
             throw new Error(`[__SIM__.setState] no state store for app(s): ${unknown.join(', ')}`);
           }
         }
 
-        if (patch.os && typeof patch.os === 'object') {
-          pending.push(...applyOsStatePatch(patch.os, { source: 'external' }));
+        const hasOs = Boolean(patch.os && typeof patch.os === 'object');
+        const providerNames = hasOs && patch.os?.providers && typeof patch.os.providers === 'object'
+          ? Object.entries(patch.os.providers)
+            .filter(([, value]) => value !== undefined && value !== null)
+            .map(([name]) => name)
+          : [];
+        const multiTarget = appEntries.length > 1
+          || (hasOs && appEntries.length >= 1)
+          || providerNames.length > 1;
+
+        const finishReload = () => {
+          if (reload) {
+            flushAll();
+            window.location.reload();
+          }
+        };
+
+        if (!multiTarget) {
+          // Single-target fast path: a rejected device-backed patch already stays out of
+          // the server and mirror without needing sibling rollback.
+          const pending: Promise<void>[] = [];
+          if (hasOs) {
+            pending.push(...applyOsStatePatchWithRollback(patch.os!, { source: 'external' }).pending);
+          }
+          for (const [appId, appPatch] of appEntries) {
+            const store = getStore(appId)!;
+            const applyPatch = (currentData: Record<string, any>) =>
+              deep ? deepMerge(currentData, appPatch) : { ...currentData, ...appPatch };
+            const setter = getStateSetter(appId);
+            if (setter) {
+              const done = setter(applyPatch);
+              if (done) pending.push(done);
+              continue;
+            }
+            const currentData = stripFunctions(store.getState());
+            if (deep) store.setState(applyPatch(currentData));
+            else store.setState(appPatch as any);
+          }
+          return Promise.all(pending).then(finishReload);
         }
 
-        if (patch.apps && typeof patch.apps === 'object') {
-          for (const [appId, appPatch] of Object.entries(patch.apps)) {
-            if (appPatch === undefined || appPatch === null) continue;
-            const store = getStore(appId);
-            if (store) {
+        // Multi-target transactional path: sync all targeted device stores first so
+        // pre-patch snapshots reflect the real session state; if any target rejects,
+        // roll back OS state and every sibling that succeeded before rejecting.
+        return (async () => {
+          await Promise.all([
+            ...providerNames.map((name) => ensureDeviceSynced(`provider_${name}`)),
+            ...appEntries.map(([appId]) => ensureDeviceSynced(appId)),
+          ]);
+
+          let osHandle: OsPatchHandle | null = null;
+          const syncAppRollbacks: Array<() => void> = [];
+          const asyncTasks: Array<{ promise: Promise<void>; rollback: () => Promise<void> }> = [];
+
+          try {
+            if (hasOs) {
+              osHandle = applyOsStatePatchWithRollback(patch.os!, { source: 'external' });
+              for (const task of osHandle.providerTasks) {
+                asyncTasks.push({ promise: task.promise, rollback: task.rollback });
+              }
+            }
+
+            for (const [appId, appPatch] of appEntries) {
+              const store = getStore(appId)!;
+              const prevData = structuredClone(stripFunctions(store.getState()));
               const applyPatch = (currentData: Record<string, any>) =>
                 deep ? deepMerge(currentData, appPatch) : { ...currentData, ...appPatch };
               const setter = getStateSetter(appId);
               if (setter) {
                 const done = setter(applyPatch);
-                if (done) pending.push(done);
+                if (done) {
+                  asyncTasks.push({
+                    promise: done,
+                    rollback: async () => {
+                      await setter((current) => {
+                        const restored: Record<string, any> = structuredClone(prevData);
+                        for (const key of Object.keys(current)) {
+                          if (typeof current[key] !== 'function' && !(key in restored)) restored[key] = undefined;
+                        }
+                        return restored;
+                      });
+                    },
+                  });
+                }
                 continue;
               }
-              const current = store.getState();
-              const currentData: Record<string, any> = {};
-              for (const [k, v] of Object.entries(current)) {
-                if (typeof v !== 'function') currentData[k] = v;
-              }
-              if (deep) store.setState(applyPatch(currentData));
+              syncAppRollbacks.push(() => {
+                store.setState(structuredClone(prevData));
+              });
+              if (deep) store.setState(applyPatch(prevData));
               else store.setState(appPatch as any);
             }
+          } catch (err) {
+            osHandle?.rollbackSync();
+            for (const rollback of syncAppRollbacks) rollback();
+            throw err;
           }
-        }
-  
-        // Resolves once every app (device-backed ones included) holds the patch;
-        // a reload waits for that so the restored state survives it.
-        return Promise.all(pending).then(() => {
-          if (reload) {
-            flushAll();
-            window.location.reload();
+
+          const results = await Promise.allSettled(asyncTasks.map((t) => t.promise));
+          const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+          if (!failed) {
+            finishReload();
+            return;
           }
-        });
+
+          osHandle?.rollbackSync();
+          for (const rollback of syncAppRollbacks) rollback();
+          const rollbacks: Promise<void>[] = [];
+          results.forEach((res, idx) => {
+            if (res.status === 'fulfilled') {
+              rollbacks.push(
+                asyncTasks[idx].rollback().catch((rollbackErr) => {
+                  console.error('[__SIM__.setState] rollback failed:', rollbackErr);
+                }),
+              );
+            }
+          });
+          await Promise.allSettled(rollbacks);
+          throw failed.reason;
+        })();
       },
     };
 }

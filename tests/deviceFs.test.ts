@@ -135,4 +135,92 @@ describe('device file system', () => {
       expect(run('setMetadata', '/sdcard/DCIM', { modifiedAt: 1 }).result).toBeNull();
     });
   });
+
+  describe('snapshot export and cross-session import', () => {
+    it('restores newly written files, deletions, moves, timeZone and blob bytes into a fresh session', () => {
+      const payload = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x7f, 0x00, 0xff]);
+      const blobId = session.putBlob(payload, 'application/octet-stream');
+      run('write', '/sdcard/Documents/reimburse/receipt.bin', {
+        blob: blobId,
+        size: payload.length,
+        mimeType: 'application/octet-stream',
+        createdAt: 12_345,
+        modifiedAt: 12_345,
+      });
+      run('delete', '/sdcard/Documents/note.txt');
+      run('move', '/sdcard/DCIM/Camera/IMG_20221201_094515.jpg', '/sdcard/Documents/moved.jpg');
+
+      const exported = server.exportState(session, 'fs') as {
+        nodes: FsNode[];
+        timeZone: string;
+        blobs?: Record<string, { type: string; dataBase64: string }>;
+      };
+      expect(exported.timeZone).toBe('Asia/Shanghai');
+      expect(exported.blobs?.[blobId]).toBeDefined();
+
+      const fresh = server.createSession();
+      server.importState(fresh, 'fs', exported);
+
+      const freshNodes = (server.exportState(fresh, 'fs') as { nodes: FsNode[] }).nodes;
+      const byPath = (p: string) => freshNodes.find(n => n.path === p);
+      expect(byPath('/sdcard/Documents/note.txt')).toBeUndefined();
+      expect(byPath('/sdcard/Documents/moved.jpg')?.content).toEqual({
+        seed: '/sdcard/DCIM/Camera/IMG_20221201_094515.jpg',
+      });
+      const restored = byPath('/sdcard/Documents/reimburse/receipt.bin');
+      expect(restored?.size).toBe(payload.length);
+      expect(restored?.content).toEqual({ blob: blobId });
+      expect(Array.from(fresh.blobs.get(blobId)?.data ?? [])).toEqual(Array.from(payload));
+      expect(fresh.blobs.get(blobId)?.type).toBe('application/octet-stream');
+
+      // Subsequent uploads in the restored session do not collide with restored blob ids.
+      const nextBlob = fresh.putBlob(new Uint8Array([42]), 'text/plain');
+      expect(nextBlob).not.toBe(blobId);
+      expect(Array.from(fresh.blobs.get(blobId)?.data ?? [])).toEqual(Array.from(payload));
+
+      // Reset on the restored session preserves its timeZone and frees restored blobs.
+      server.runCommand(fresh, 'fs', 'reset', [], { now: 60_000 });
+      expect(fresh.blobs.has(blobId)).toBe(false);
+      const resetPhoto = (server.exportState(fresh, 'fs') as { nodes: FsNode[] }).nodes.find(
+        n => n.path === '/sdcard/DCIM/Camera/IMG_20221201_094515.jpg',
+      );
+      expect(resetPhoto?.createdAt).toBe(Date.UTC(2022, 11, 1, 1, 45, 15));
+    });
+
+    it('rejects a snapshot referencing a missing blob without mutating the target session', () => {
+      const fresh = server.createSession();
+      server.importState(fresh, 'fs', { timeZone: 'UTC' });
+      const before = server.exportState(fresh, 'fs');
+
+      expect(() =>
+        server.importState(fresh, 'fs', {
+          timeZone: 'UTC',
+          nodes: [
+            {
+              id: 'file_missing_blob',
+              name: 'orphan.bin',
+              type: 'file',
+              parentId: 'root',
+              path: '/sdcard/orphan.bin',
+              size: 4,
+              createdAt: 1,
+              modifiedAt: 1,
+              storage: 'device',
+              content: { blob: 'b999' },
+            },
+          ],
+        }),
+      ).toThrow(/unknown blob b999/);
+
+      expect(server.exportState(fresh, 'fs')).toEqual(before);
+      expect(fresh.blobs.size).toBe(0);
+    });
+
+    it('omits base64 blobs from command mirror updates', () => {
+      const { state } = write('/sdcard/Download/mirror.jpg');
+      expect(state).not.toHaveProperty('blobs');
+      const full = server.exportState(session, 'fs') as { blobs?: Record<string, unknown> };
+      expect(Object.keys(full.blobs ?? {})).toHaveLength(1);
+    });
+  });
 });

@@ -91,27 +91,69 @@ export function registerProviderStore(
   _providerSetters.set(key, setter);
 }
 
+export interface ProviderPatchTask {
+  name: string;
+  promise: Promise<void>;
+  rollback: () => Promise<void>;
+}
+
+export interface ProviderPatchResult {
+  patched: string[];
+  pending: Promise<void>[];
+  tasks: ProviderPatchTask[];
+  rollbackSync: () => string[];
+}
+
+function stripStateFunctions(state: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(state)) {
+    if (typeof v !== 'function') out[k] = v;
+  }
+  return out;
+}
+
 /**
  * Merge `patch` into the named providers. `patched`: the ones changed at once
  * (the caller tells their observers). `pending`: for providers kept in the
  * device session, promises that resolve once the session holds the patch; they
  * sync with it first, so the patch lands on real data, and tell their observers
- * themselves.
+ * themselves. `tasks` and `rollbackSync` let multi-target `setState` restore
+ * prior provider state if another target in the same patch fails.
  */
-export function patchProviders(patch: Record<string, any>, deep: boolean): { patched: string[]; pending: Promise<void>[] } {
+export function patchProviders(patch: Record<string, any>, deep: boolean): ProviderPatchResult {
   const patched: string[] = [];
   const pending: Promise<void>[] = [];
+  const tasks: ProviderPatchTask[] = [];
+  const syncSnapshots: Array<{ name: string; store: BoundStore<any>; prev: Record<string, any> }> = [];
+
   for (const [providerName, providerPatch] of Object.entries(patch)) {
     if (providerPatch === undefined || providerPatch === null) continue;
     const setter = _providerSetters.get(providerName);
     if (setter) {
-      pending.push(setter((current) => {
+      const entry = _providerRegistry.get(providerName);
+      const prev = entry ? cloneState(stripStateFunctions(entry.getState())) : null;
+      const promise = setter((current) => {
         if (!deep) return providerPatch;
         // Same merge as app patches, including `arr[field=value]` / `arr[]` keys.
         const merged = structuredClone(current);
         mergeIntoDraft(merged, providerPatch);
         return merged;
-      }));
+      });
+      pending.push(promise);
+      tasks.push({
+        name: providerName,
+        promise,
+        rollback: async () => {
+          if (!prev) return;
+          await setter((current) => {
+            const restored: Record<string, any> = cloneState(prev);
+            for (const key of Object.keys(current)) {
+              if (typeof current[key] !== 'function' && !(key in restored)) restored[key] = undefined;
+            }
+            return restored;
+          });
+        },
+      });
       continue;
     }
     const store = _providerStoreRefs.get(providerName);
@@ -119,12 +161,9 @@ export function patchProviders(patch: Record<string, any>, deep: boolean): { pat
       console.warn(`[patchProviders] unknown provider '${providerName}', registered:`, [..._providerRegistry.keys()]);
       continue;
     }
+    const currentData = stripStateFunctions(store.getState() as Record<string, any>);
+    syncSnapshots.push({ name: providerName, store, prev: cloneState(currentData) });
     if (deep) {
-      const current = store.getState();
-      const currentData: Record<string, any> = {};
-      for (const [k, v] of Object.entries(current as Record<string, any>)) {
-        if (typeof v !== 'function') currentData[k] = v;
-      }
       // Same merge as app patches, including `arr[field=value]` / `arr[]` keys.
       const merged = structuredClone(currentData);
       mergeIntoDraft(merged, providerPatch);
@@ -134,7 +173,19 @@ export function patchProviders(patch: Record<string, any>, deep: boolean): { pat
     }
     patched.push(providerName);
   }
-  return { patched, pending };
+  return {
+    patched,
+    pending,
+    tasks,
+    rollbackSync: () => {
+      const restoredNames: string[] = [];
+      for (const { name, store, prev } of syncSnapshots) {
+        (store.setState as any)(cloneState(prev), true);
+        restoredNames.push(name);
+      }
+      return restoredNames;
+    },
+  };
 }
 
 /** @internal — exposed only for unit tests */

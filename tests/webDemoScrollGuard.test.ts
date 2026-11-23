@@ -28,4 +28,12 @@ describe('web landing demo scroll containment (same-origin patch)', () => {
     expect(html).not.toContain('installPageScrollLock');
     expect(html).not.toContain("body.style.position = 'fixed';");
   });
+
+  it('awaits every async __SIM__.setState call before updating status', () => {
+    const calls = [...stateBuilder.matchAll(/(await\s+)?win\.__SIM__\.setState\(/g)];
+    expect(calls.length).toBeGreaterThan(0);
+    for (const match of calls) {
+      expect(match[1]?.trim()).toBe('await');
+    }
+  });
 });

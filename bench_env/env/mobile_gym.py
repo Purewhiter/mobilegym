@@ -1027,6 +1027,18 @@ class MobileGymEnv(BaseMobileEnv):
         """Wait until __SIM__ is ready and optional app data is available."""
         await self._wait_ready(timeout_ms=timeout_ms, app_ids=app_ids)
 
+    async def wait_idle(self, *, quiet_ms: int = 50, timeout_ms: int = 3000) -> None:
+        """Wait for pending device requests and visible UI updates to settle."""
+        await self._evaluate(
+            """async ({quietMs, timeoutMs}) => {
+                await window.__DEVICE__?.whenIdle?.();
+                await window.__SIM__?.waitForIdle?.({quietMs, timeoutMs});
+            }""",
+            {"quietMs": quiet_ms, "timeoutMs": timeout_ms},
+            timeout_s=max(10.0, timeout_ms / 1000.0 + 5.0),
+            what="wait_idle",
+        )
+
     async def set_state(self, patch: dict, *, deep: bool = True, reload: bool = False) -> None:
         """
         Modify environment state.
@@ -1047,11 +1059,17 @@ class MobileGymEnv(BaseMobileEnv):
                 }
             })
         """
-        # Wait for the device to acknowledge the patch before navigating away.
+        # Wait for the device to acknowledge the patch; when not reloading, also
+        # wait for dependent reactive queries and React renders to settle.
         await self._evaluate(
             """async ({patch, deep, reload}) => {
                 await window.__SIM__.setState(patch, {deep, reload: false});
-                if (reload) await window.__SIM__.waitForStateCommit?.();
+                if (reload) {
+                    await window.__SIM__.waitForStateCommit?.();
+                } else {
+                    await window.__DEVICE__?.whenIdle?.();
+                    await window.__SIM__.waitForIdle?.({quietMs: 50, timeoutMs: 3000});
+                }
             }""",
             {"patch": patch, "deep": deep, "reload": reload},
             timeout_s=30,

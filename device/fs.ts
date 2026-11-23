@@ -14,7 +14,15 @@ import path from 'node:path';
 
 import { FILE_SYSTEM_CONFIG } from '../os/data/fileSystemConfig';
 import type { FSNode } from '../os/types';
-import { DeviceError, type AppContext, type AppModule, type Catalog } from './engine';
+import {
+  DeviceError,
+  MAX_SESSION_BLOB_BYTES,
+  type AppContext,
+  type AppModule,
+  type Catalog,
+  type ExportStateOptions,
+  type Session,
+} from './engine';
 import { scanSdcard, type SdcardScan } from './sdcard';
 
 /** Where a file's bytes live: a static seed URL or a session blob. */
@@ -339,18 +347,174 @@ const commands: AppModule<FsState>['commands'] = {
   },
 };
 
+export interface FsExportBlob {
+  type: string;
+  dataBase64: string;
+}
+
+export interface FsExportState {
+  nodes: FsNode[];
+  timeZone: string;
+  blobs?: Record<string, FsExportBlob>;
+}
+
+const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function exportFsState(ctx: Ctx, options?: ExportStateOptions): FsExportState {
+  const nodes = Object.values(ctx.state.nodes);
+  const out: FsExportState = { nodes, timeZone: ctx.state.timeZone };
+  if (options?.forMirror) return out;
+
+  const blobs: Record<string, FsExportBlob> = {};
+  for (const node of nodes) {
+    if (node.content && 'blob' in node.content) {
+      const id = node.content.blob;
+      if (id in blobs) continue;
+      const entry = ctx.session.blobs.get(id);
+      if (entry) {
+        blobs[id] = {
+          type: entry.type,
+          dataBase64: Buffer.from(entry.data).toString('base64'),
+        };
+      }
+    }
+  }
+  if (Object.keys(blobs).length > 0) out.blobs = blobs;
+  return out;
+}
+
+function parseContentRef(raw: unknown, nodePath: string): FsContentRef | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new DeviceError(400, `fs node ${nodePath} has invalid content reference`);
+  }
+  const ref = raw as Record<string, unknown>;
+  if (typeof ref.seed === 'string' && ref.seed) return { seed: ref.seed };
+  if (typeof ref.blob === 'string' && ref.blob) return { blob: ref.blob };
+  throw new DeviceError(400, `fs node ${nodePath} has unsupported content reference`);
+}
+
+function importFsSnapshot(
+  source: Record<string, unknown>,
+  session: Session | undefined,
+): FsState {
+  const rawNodes = source.nodes;
+  let nodeList: unknown[];
+  if (Array.isArray(rawNodes)) {
+    nodeList = rawNodes;
+  } else if (rawNodes && typeof rawNodes === 'object') {
+    nodeList = Object.values(rawNodes as Record<string, unknown>);
+  } else {
+    throw new DeviceError(400, 'fs state nodes must be an array or record');
+  }
+
+  // Stage and validate blobs before mutating the session.
+  const stagedBlobs = new Map<string, { data: Uint8Array; type: string }>();
+  if (source.blobs !== undefined && source.blobs !== null) {
+    if (typeof source.blobs !== 'object' || Array.isArray(source.blobs)) {
+      throw new DeviceError(400, 'fs state blobs must be an object');
+    }
+    for (const [id, rawBlob] of Object.entries(source.blobs as Record<string, unknown>)) {
+      if (!id || !rawBlob || typeof rawBlob !== 'object' || Array.isArray(rawBlob)) {
+        throw new DeviceError(400, `fs snapshot has invalid blob entry ${id}`);
+      }
+      const entry = rawBlob as Record<string, unknown>;
+      if (typeof entry.dataBase64 !== 'string') {
+        throw new DeviceError(400, `fs snapshot blob ${id} is missing dataBase64`);
+      }
+      const compact = entry.dataBase64.replace(/\s+/g, '');
+      if (!BASE64_RE.test(compact)) {
+        throw new DeviceError(400, `fs snapshot blob ${id} has invalid base64 payload`);
+      }
+      const data = new Uint8Array(Buffer.from(compact, 'base64'));
+      const type = typeof entry.type === 'string' && entry.type ? entry.type : 'application/octet-stream';
+      stagedBlobs.set(id, { data, type });
+    }
+  }
+
+  // Validate nodes and ensure every referenced blob is available.
+  const nodes: Record<string, FsNode> = {};
+  for (const item of nodeList) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new DeviceError(400, 'fs snapshot contains a non-object node');
+    }
+    const raw = item as Record<string, unknown>;
+    if (typeof raw.id !== 'string' || !raw.id) {
+      throw new DeviceError(400, 'fs snapshot node is missing id');
+    }
+    if (typeof raw.path !== 'string' || !raw.path) {
+      throw new DeviceError(400, `fs snapshot node ${raw.id} is missing path`);
+    }
+    if (raw.type !== 'file' && raw.type !== 'directory') {
+      throw new DeviceError(400, `fs snapshot node ${raw.id} has invalid type`);
+    }
+    const normalizedPath = normalizePath(raw.path);
+    const content = parseContentRef(raw.content, normalizedPath);
+    if (content && 'blob' in content) {
+      const hasBlob = stagedBlobs.has(content.blob) || Boolean(session?.blobs.has(content.blob));
+      if (!hasBlob) {
+        throw new DeviceError(400, `fs snapshot references unknown blob ${content.blob} (${normalizedPath})`);
+      }
+    }
+    const cloned: FsNode = {
+      ...(raw as unknown as FsNode),
+      id: raw.id,
+      name: typeof raw.name === 'string' ? raw.name : fileName(normalizedPath),
+      type: raw.type,
+      path: normalizedPath,
+      ...(content ? { content } : {}),
+    };
+    if (!content) delete cloned.content;
+    nodes[cloned.id] = cloned;
+  }
+
+  // Enforce session blob quota before committing any staged blob.
+  if (session && stagedBlobs.size > 0) {
+    let projected = session.blobBytes();
+    for (const [id, entry] of stagedBlobs) {
+      const existing = session.blobs.get(id);
+      if (existing) projected -= existing.data.length;
+      projected += entry.data.length;
+    }
+    if (projected > MAX_SESSION_BLOB_BYTES) {
+      throw new DeviceError(413, `session ${session.id} exceeds ${MAX_SESSION_BLOB_BYTES} bytes of file content`);
+    }
+    for (const [id, entry] of stagedBlobs) {
+      session.restoreBlob(id, entry.data, entry.type);
+    }
+  }
+
+  const timeZone = typeof source.timeZone === 'string' && source.timeZone ? source.timeZone : 'UTC';
+  return { nodes, timeZone };
+}
+
 export function createFsModule(): AppModule<FsState> {
   return {
     appId: 'fs',
     loadCatalog(root: string): Catalog {
       return { collections: new Map(), extras: { scan: scanSdcard(path.join(root, 'public', 'sdcard')) } };
     },
-    materialize() {},
-    exportState: ctx => ({ nodes: Object.values(ctx.state.nodes) }),
-    /** `{ timeZone }` from the page seeds the preset tree. */
-    importState(raw, catalog) {
-      const { timeZone } = (raw ?? {}) as { timeZone?: string };
-      return seedState(catalog.extras.scan as SdcardScan, timeZone || 'UTC');
+    materialize(ctx) {
+      collectBlobs(ctx);
+    },
+    exportState: exportFsState,
+    /**
+     * `{ timeZone }` from the page seeds the preset tree; a full snapshot
+     * `{ nodes, timeZone?, blobs? }` restores the tree and session blob bytes.
+     */
+    importState(raw, catalog, session) {
+      if (raw === undefined || raw === null) {
+        return seedState(catalog.extras.scan as SdcardScan, 'UTC');
+      }
+      if (typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new DeviceError(400, 'fs state must be an object');
+      }
+      const source = raw as Record<string, unknown>;
+      if (source.nodes !== undefined) {
+        return importFsSnapshot(source, session);
+      }
+      const timeZone = typeof source.timeZone === 'string' && source.timeZone ? source.timeZone : 'UTC';
+      return seedState(catalog.extras.scan as SdcardScan, timeZone);
     },
     commands,
     queries: {},

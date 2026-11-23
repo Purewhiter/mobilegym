@@ -2,7 +2,12 @@ import { getAllAppStates } from './AppStateRegistry';
 import type { AppId } from './types';
 import type { OSNotificationSnapshot, SystemShadeSnapshot } from './types';
 import { mutateOsState, useOsStateStore } from './OsStateStore';
-import { snapshotOsStores, snapshotProviders, patchProviders } from './createOsStore';
+import {
+  snapshotOsStores,
+  snapshotProviders,
+  patchProviders,
+  type ProviderPatchTask,
+} from './createOsStore';
 import { mergeIntoDraft } from './utils/statePatch';
 import ContentResolver from './ContentResolver';
 import { BatteryManager } from './managers/BatteryManager';
@@ -17,6 +22,8 @@ import {
   getEffectiveTelephony,
   setBuildOverrides,
   setTelephonyOverrides,
+  snapshotScenarioOverrides,
+  restoreScenarioOverrides,
   type DeviceSetOptions,
   type DeviceSettingValue,
 } from './managers/registry';
@@ -168,12 +175,37 @@ function applyHardwarePatch(patch: Record<string, any>): void {
   if (hwRest) mutateOsState((s) => { mergeIntoDraft(s.hardware, hwRest); });
 }
 
+export interface OsPatchHandle {
+  pending: Promise<void>[];
+  providerTasks: ProviderPatchTask[];
+  rollbackSync: () => void;
+}
+
 /**
- * Apply an `os` patch. Everything applies at once except providers kept in the
- * device session: the returned promises resolve once the session holds them.
+ * Apply an `os` patch and return rollback handles so a multi-target
+ * `__SIM__.setState` can restore prior OS + provider state if another target
+ * fails.
  */
-export function applyOsStatePatch(osPatch: Record<string, any>, options?: DeviceSetOptions): Promise<void>[] {
-  if (!osPatch || typeof osPatch !== 'object') return [];
+export function applyOsStatePatchWithRollback(
+  osPatch: Record<string, any>,
+  options?: DeviceSetOptions,
+): OsPatchHandle {
+  if (!osPatch || typeof osPatch !== 'object') {
+    return { pending: [], providerTasks: [], rollbackSync: () => {} };
+  }
+  const prevState = useOsStateStore.getState();
+  const prevOsSnapshot = structuredClone({
+    settings: prevState.settings,
+    hardware: prevState.hardware,
+    permissions: prevState.permissions,
+    preferences: prevState.preferences,
+  });
+  const prevOverrides = snapshotScenarioOverrides();
+
+  let rollbackSyncProviders: () => string[] = () => [];
+  let pending: Promise<void>[] = [];
+  let providerTasks: ProviderPatchTask[] = [];
+
   if (osPatch.build && typeof osPatch.build === 'object') {
     setBuildOverrides(osPatch.build);
   }
@@ -197,13 +229,34 @@ export function applyOsStatePatch(osPatch: Record<string, any>, options?: Device
     });
   }
   if (osPatch.providers && typeof osPatch.providers === 'object') {
-    const { patched, pending } = patchProviders(osPatch.providers as Record<string, any>, true);
-    for (const name of patched) {
+    const result = patchProviders(osPatch.providers as Record<string, any>, true);
+    for (const name of result.patched) {
       try { ContentResolver.notifyChange(`content://${name}`); } catch { /* noop */ }
     }
-    return pending;
+    pending = result.pending;
+    providerTasks = result.tasks;
+    rollbackSyncProviders = result.rollbackSync;
   }
-  return [];
+
+  return {
+    pending,
+    providerTasks,
+    rollbackSync: () => {
+      useOsStateStore.setState(structuredClone(prevOsSnapshot));
+      restoreScenarioOverrides(prevOverrides);
+      for (const name of rollbackSyncProviders()) {
+        try { ContentResolver.notifyChange(`content://${name}`); } catch { /* noop */ }
+      }
+    },
+  };
+}
+
+/**
+ * Apply an `os` patch. Everything applies at once except providers kept in the
+ * device session: the returned promises resolve once the session holds them.
+ */
+export function applyOsStatePatch(osPatch: Record<string, any>, options?: DeviceSetOptions): Promise<void>[] {
+  return applyOsStatePatchWithRollback(osPatch, options).pending;
 }
 
 export function buildSimState(runtime: RuntimeSnapshot): { os: Record<string, unknown>; apps: Record<string, unknown> } {

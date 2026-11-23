@@ -571,7 +571,8 @@ class EbayPriceBelowBudgetToNotes(BaseTask):
             "ebay.recentSearches",
             "ebay.search.lastCompare",
         ]
-        top1 = expect_top(query=str(self.p.product), sort_id="priceLow", n=1)[0]
+        ebay = Ebay(input.apps.get("ebay") or input.apps_init.get("ebay") or {})
+        top1 = expect_top(query=str(self.p.product), sort_id="priceLow", n=1, products=ebay.products)[0]
         if top1.total_cost <= float(self.p.price_limit):
             expected.extend(NOTES_CREATE_CHANGES)
         return expected
@@ -579,7 +580,7 @@ class EbayPriceBelowBudgetToNotes(BaseTask):
     def check_goals(self, input: JudgeInput) -> list[dict[str, Any]]:
         ebay = Ebay(input.apps["ebay"])
         notes = Notes(input.apps["notes"], init=input.apps_init["notes"])
-        expected = expect_top(query=str(self.p.product), sort_id="priceLow", n=1)[0]
+        expected = expect_top(query=str(self.p.product), sort_id="priceLow", n=1, products=ebay.products)[0]
         expected_total_cents = int(round(float(expected.total_cost) * 100))
         # 校验当前搜索页（search.current），不扫历史——避免"先搜对再切走"的误判
         search_check = ebay.check_current_search(

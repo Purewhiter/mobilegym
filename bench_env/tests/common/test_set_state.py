@@ -50,3 +50,21 @@ async def test_set_state_reloads_after_acknowledgement(monkeypatch):
     await env.set_state(patch, deep=False, reload=True)
 
     assert steps == ["apply", "reload", "ready"]
+
+
+@pytest.mark.asyncio
+async def test_set_state_without_reload_waits_for_device_and_render_idle(monkeypatch):
+    env = MobileGymEnv(url="http://localhost", verbose=False)
+    seen = {}
+    patch = {"apps": {"ebay": {"products": {"1": {"price": 0.01}}}}}
+
+    async def evaluate(script, args):
+        seen["script"] = script
+        seen["args"] = args
+
+    monkeypatch.setattr(env, "_page", SimpleNamespace(evaluate=evaluate, reload=AsyncMock()))
+    await env.set_state(patch, deep=True, reload=False)
+
+    assert "whenIdle" in seen["script"]
+    assert "waitForIdle" in seen["script"]
+    assert seen["args"] == {"patch": patch, "deep": True, "reload": False}
