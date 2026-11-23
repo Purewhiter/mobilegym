@@ -142,6 +142,7 @@ def run_derived_specific_regressions(task_name: str) -> None:
         "RealisticTrip001": [
             derived.test_realistic_trip_001_uses_earliest_high_speed_train_not_fastest,
             derived.test_realistic_trip_001_rejects_fastest_train_when_it_is_not_earliest,
+            derived.test_realistic_trip_001_rejects_memo_without_weather,
         ],
         "WeekendShanghaiTripIfClearAndFree": [
             derived.test_realistic_harder_001_rain_branch_does_not_accept_wechat_message,

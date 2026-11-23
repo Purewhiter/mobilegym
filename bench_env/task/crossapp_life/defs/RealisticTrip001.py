@@ -69,6 +69,32 @@ class RealisticTrip001(BaseTask):
             checks.append(notes.check_note_with_title_contains(
                 "上海出差备忘", str(train["trainNo"]), field="memo_train",
             ))
+            memo_note = notes.find_note_by_title("上海出差备忘")
+            init_memo_note = notes.init.find_note_by_title("上海出差备忘") if notes.has_init else None
+            memo_text = (
+                f"{memo_note.get('title', '') or ''}\n{memo_note.get('content', '') or ''}".strip()
+                if memo_note
+                else ""
+            )
+            init_memo_text = (
+                f"{init_memo_note.get('title', '') or ''}\n{init_memo_note.get('content', '') or ''}".strip()
+                if init_memo_note
+                else ""
+            )
+            memo_changed = memo_note is not None and memo_text != init_memo_text
+            checks.append({
+                "field": "memo_weather",
+                "expected": {
+                    "title": "上海出差备忘",
+                    "weather": f"{weather_day.get('textDay', '')}/{weather_day.get('textNight', '')}",
+                },
+                "actual": {
+                    "title": memo_note.get("title") if memo_note else None,
+                    "content": memo_text[:200] if memo_text else "",
+                    "changed": memo_changed,
+                },
+                "passed": memo_changed and Weather.forecast_text_matches(weather_day, memo_text),
+            })
             checks.append(wechat.check_new_sent_match_time(
                 self.p.contact, str(train["arriveTime"]), field="wechat_arrive",
             ))

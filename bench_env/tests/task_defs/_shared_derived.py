@@ -402,6 +402,29 @@ def test_realistic_trip_001_rejects_fastest_train_when_it_is_not_earliest():
     assert {"memo_train", "wechat_arrive"} <= failed_fields
 
 
+def test_realistic_trip_001_rejects_memo_without_weather():
+    task = RealisticTrip001(contact="张三")
+    init_state = {
+        "apps": _realistic_trip_apps_state(searched=False),
+        "os": TEST_OS_STATE,
+    }
+    curr_state = {
+        "apps": _realistic_trip_apps_state(
+            searched=True,
+            note_content="G7501 07:10 到达上海",
+            wechat_text="G7501 到达时间 07:10，请安排接站",
+        ),
+        "os": TEST_OS_STATE,
+    }
+
+    result = task.evaluate(make_judge_input(init_state, curr_state))
+
+    assert result.success is False
+    failed_fields = {issue["field"] for issue in result.issues if issue["passed"] is False}
+    assert "memo_weather" in failed_fields
+    assert "memo_train" not in failed_fields
+
+
 def test_realistic_harder_001_rain_branch_does_not_accept_wechat_message():
     task = WeekendShanghaiTripIfClearAndFree(contact="张三")
     init_state = {
