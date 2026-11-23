@@ -81,12 +81,32 @@ function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number)
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-async function loadPlacesSnapshot(): Promise<PlacesSnapshot | null> {
+// places.json 体积大（约 1.8MB），用 fetch 加载以避开 Vite ESM 转换管线，
+// 避免被打进 JS chunk；new URL(..., import.meta.url) 在 dev 和 build 下均可达。
+const placesJsonUrl = new URL('../data/places.json', import.meta.url).href;
+
+export async function fetchStaticJsonAsset<T>(url: string): Promise<T> {
+  if (import.meta.env?.VITEST && url.startsWith('file://')) {
+    const { readFile } = await import('node:fs/promises');
+    const { fileURLToPath } = await import('node:url');
+    return JSON.parse(await readFile(fileURLToPath(url), 'utf8')) as T;
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  return (await res.json()) as T;
+}
+
+/**
+ * 加载 places 快照（模块级单份缓存）。
+ * offlineRouteStore 的 POI 匹配也复用此加载器，保证全局只加载一份。
+ * 失败时清除 inflight Promise 允许下次重试，对外仍以 null 表示快照不可用。
+ */
+export async function loadPlacesSnapshot(): Promise<PlacesSnapshot | null> {
   if (!placesSnapshotPromise) {
-    placesSnapshotPromise = import('../data/places.json').then(
-      (m) => (m.default ?? m) as PlacesSnapshot,
-      () => null,
-    );
+    placesSnapshotPromise = fetchStaticJsonAsset<PlacesSnapshot>(placesJsonUrl).catch(() => {
+      placesSnapshotPromise = null;
+      return null;
+    });
     holdBusy(placesSnapshotPromise);
   }
   return placesSnapshotPromise;

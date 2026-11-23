@@ -34,7 +34,7 @@ const SHARED_ROUTE_SCROLLER_BAN = {
 
 export default [
   {
-    files: ['os/**/*.{ts,tsx}', 'apps/**/*.{ts,tsx}', 'system/**/*.{ts,tsx}'],
+    files: ['os/**/*.{ts,tsx}', 'apps/**/*.{ts,tsx}', 'system/**/*.{ts,tsx}', 'device/**/*.{ts,tsx}'],
     languageOptions: {
       parser: tseslint.parser,
     },
@@ -45,6 +45,13 @@ export default [
       'no-restricted-syntax': ['error', DATE_NOW_BAN, NEW_DATE_BAN, MATH_RANDOM_BAN, CRYPTO_RANDOM_BAN, SHARED_ROUTE_SCROLLER_BAN],
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
+    },
+  },
+  {
+    // Node-side device server runtime uses host wall-clock Date.now() for session TTL / startup logs.
+    files: ['device/engine.ts', 'device/main.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', NEW_DATE_BAN, MATH_RANDOM_BAN, CRYPTO_RANDOM_BAN, SHARED_ROUTE_SCROLLER_BAN],
     },
   },
   {

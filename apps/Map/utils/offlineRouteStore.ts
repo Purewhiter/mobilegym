@@ -4,7 +4,11 @@
 import type { Locale } from '../../../os/locale';
 import { holdBusy } from '@/os/idle';
 import type { OfflinePlaceRow } from './offlinePlaceStore';
-import { OFFLINE_SNAPSHOT_MAX_M } from './offlinePlaceStore';
+import {
+  OFFLINE_SNAPSHOT_MAX_M,
+  fetchStaticJsonAsset,
+  loadPlacesSnapshot,
+} from './offlinePlaceStore';
 
 /** 内部双语文本对 */
 type BiText = { zh: string; en: string };
@@ -98,27 +102,22 @@ function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number)
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+const routesJsonUrl = new URL('../data/routes.json', import.meta.url).href;
+
 async function loadRoutesSnapshot(): Promise<RoutesSnapshot | null> {
   if (!routesSnapshotPromise) {
-    routesSnapshotPromise = import('../data/routes.json').then(
-      (m) => (m.default ?? m) as RoutesSnapshot,
-      () => null,
-    );
+    routesSnapshotPromise = fetchStaticJsonAsset<RoutesSnapshot>(routesJsonUrl).catch(() => {
+      routesSnapshotPromise = null;
+      return null;
+    });
     holdBusy(routesSnapshotPromise);
   }
   return routesSnapshotPromise;
 }
 
 async function loadPlacesForMatch(): Promise<Record<string, OfflinePlaceRow> | null> {
-  try {
-    const load = import('../data/places.json');
-    holdBusy(load);
-    const m = await load;
-    const snap = (m.default ?? m) as { places?: Record<string, OfflinePlaceRow> };
-    return snap.places ?? null;
-  } catch {
-    return null;
-  }
+  const snap = await loadPlacesSnapshot();
+  return snap?.places ?? null;
 }
 
 function readRouteCache(): Record<string, OfflineRoutePayloadRaw> {

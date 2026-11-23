@@ -16,7 +16,7 @@ User-facing documentation under `docs/` and `bench_env/docs/` is in **English**.
 ### ESLint
 
 ```bash
-npm run lint          # Lint runtime code under os/ and apps/
+npm run lint          # Lint runtime code under os/, apps/, system/, and device/
 ```
 
 Current rule: bare `Date.now()` and any form of `new Date(...)` (including parameterised forms — they must go through `TimeService`) are forbidden, and so are `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` (they must go through `RandomService`). `<Outlet />` / `<Routes>` inside a plain scroll div is forbidden too (use `RouteScrollContainer`). Config lives in `eslint.config.js`.
