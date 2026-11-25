@@ -8,10 +8,10 @@ If you just want to run a benchmark or train an agent, start with [getting-start
 
 | Directory | Owns |
 |---|---|
-| [`app/`](app/) | App module contract, resources, UI shell, data layering. |
-| [`navigation/`](navigation/) | Declarations, actions, data sources, graph generation, runtime state. |
+| [`app/`](app/) | App module contract, resources, UI shell, data layering, media assets. |
+| [`navigation/`](navigation/) | Route tables, actions, URL UI states, runtime navigation exploration, runtime state. |
 | [`os/`](os/) | Simulated Android host, Task lifecycle, Intents, cross-app launch, services. |
-| [`state/`](state/) | Snapshot model, OS state, app state, benchmark snapshots. |
+| [`state/`](state/) | Snapshot model, OS state, app state, device server, benchmark snapshots. |
 | [`tooling/`](tooling/) | Build flow, Vite plugins, i18n, WMR, generated artifacts. |
 
 ### Core platform
@@ -24,7 +24,9 @@ If you just want to run a benchmark or train an agent, start with [getting-start
 | App resources — icons, colors, strings, dimensions | [`app/resources.md`](app/resources.md) |
 | App UI shell — status/nav bars, keyboard resize, pointer events | [`app/ui-shell.md`](app/ui-shell.md) |
 | App data layering — constants, defaults, world data, runtime overlay | [`app/data-layering.md`](app/data-layering.md) |
+| Media & large assets — CDN vs. device server vs. Vite bundle | [`app/media-assets.md`](app/media-assets.md) |
 | The layered state model that powers JSON snapshots and deterministic judging | [`state/model.md`](state/model.md) |
+| Device server — per-page sessions, shared catalogs, virtual FS, `DeviceView` | [`state/device-server.md`](state/device-server.md) |
 | OS state — settings, hardware, providers, managers | [`state/os-state.md`](state/os-state.md) |
 | App state — runtime overlay and store rules | [`state/app-state.md`](state/app-state.md) |
 | Bench snapshots — reset, inject, clone, diff rules | [`state/bench-snapshots.md`](state/bench-snapshots.md) |
@@ -48,7 +50,7 @@ If you just want to run a benchmark or train an agent, start with [getting-start
 | Keyboard, IME, pointer events, and `adjustResize` layout behavior | [`os/services/input-keyboard.md`](os/services/input-keyboard.md) |
 | Display and font scaling — system zoom, `fontSizePct`, `designViewportWidth` | [`os/services/display-scaling.md`](os/services/display-scaling.md) |
 | Vite plugins, app assets, CDN, WMR, i18n, generated artifacts, validation commands | [`tooling/build.md`](tooling/build.md) |
-| Generated artifacts — nav graphs, action tasks, app state schema, IME dictionary | [`tooling/generated-artifacts.md`](tooling/generated-artifacts.md) |
+| Generated artifacts — explored nav graphs, app state schema, IME dictionary | [`tooling/generated-artifacts.md`](tooling/generated-artifacts.md) |
 | Vite plugin/discovery lookup | [`tooling/vite-plugins.md`](tooling/vite-plugins.md) |
 | i18n tooling | [`tooling/i18n.md`](tooling/i18n.md) |
 | WMR tooling | [`tooling/wmr.md`](tooling/wmr.md) |

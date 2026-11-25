@@ -46,7 +46,7 @@ curl -sI http://localhost:3000 | head -1
 # HTTP/1.1 200 OK
 ```
 
-Starting the simulator (which involves cloning `mobilegym-data` for default app data) is covered in the [project root README](../README.md#-quick-start), not here.
+Starting the simulator (including downloading the `data-v0.2.0` companion dataset archives from GitHub Releases) is covered in the [project root README](../README.md#-quick-start), not here.
 
 > 🚀 **Strongly recommended for `--parallel ≥ 8` / RL — use the nginx gateway, not `npm run dev`.**
 > The dev server is single-process and bottlenecks fast; nginx serves `dist/` over HTTP/2 with 8 workers + a backend gateway. A one-shot script does the whole setup:
@@ -58,7 +58,7 @@ Starting the simulator (which involves cloning `mobilegym-data` for default app 
 > # stop with: ./scripts/server/start_nginx_gateway.sh stop
 > ```
 >
-> The script also starts the device server (the process that holds RedBook, Bilibili, file system and 12306 catalog data, `device/main.ts`) as `DEVICE_WORKERS` Node shards (default 2, about 1GB of memory each); nginx routes each session's `/__device` requests to the shard that holds it. It needs `node` on `PATH` (or `NODE_BIN`).
+> The script also starts the device server (`device/main.ts`, which holds all per-session app and provider state, the virtual file system, and 8 shared app catalog modules: RedBook, Bilibili, Railway 12306, Reddit, X, eBay, Spotify, and Weather) as `DEVICE_WORKERS` Node shards (default 2, about 1GB of memory each); nginx routes each session's `/__device` requests to the shard that holds it. It needs `node` on `PATH` (or `NODE_BIN`).
 >
 > For runs on the same machine pass `--env-url http://127.0.0.1:4182` (the plain-HTTP port, `PORT+2`, override with `HTTP_PORT`; it only listens on loopback). Chromium keeps no HTTP cache for an origin whose self-signed certificate it ignores, so over HTTPS every page load re-downloads the whole bundle (a reload costs about 6.5 MB over HTTPS against 0.2 MB over HTTP).
 >
@@ -111,23 +111,23 @@ python -m bench_env.run \
 python -m bench_env.run \
     --split test \
     --parallel 8 --isolation pages \
-    --env-url http://localhost:4173 \
+    --env-url http://127.0.0.1:4182 \
     --model-base-url "$MODEL_BASE_URL" \
     --model-api-key "$MODEL_API_KEY" \
     --model-name autoglm \
     --headless --agent autoglm
 ```
 
-This is the canonical leaderboard configuration. Other splits (`train` / `payment` / `high_risk` / unions / external files) are covered in §🔍 Task filtering below; for higher-throughput layouts (multi-process sharding), see §🚀 Scaling up.
+This is the canonical leaderboard configuration (targeting the local nginx gateway started by `./scripts/server/start_nginx_gateway.sh`). Other splits (`train` / `payment` / `high_risk` / unions / external files) are covered in §🔍 Task filtering below; for higher-throughput layouts (multi-process sharding), see §🚀 Scaling up.
 
 ### 🚀 Scaling up: parallel & sharding
 
 ```bash
-# 8 workers, single process
+# 8 workers, single process (via nginx gateway)
 python -m bench_env.run \
     --suite wechat \
     --parallel 8 --isolation pages \
-    --env-url http://localhost:3000 \
+    --env-url http://127.0.0.1:4182 \
     --model-base-url "$MODEL_BASE_URL" \
     --model-api-key "$MODEL_API_KEY" \
     --model-name autoglm \
@@ -137,7 +137,7 @@ python -m bench_env.run \
 python -m bench_env.run \
     --suite wechat \
     --processes 32 --parallel 256 --browsers 32 --isolation pages \
-    --env-url http://localhost:4173 \
+    --env-url http://127.0.0.1:4182 \
     --model-base-url "$MODEL_BASE_URL" \
     --model-api-key "$MODEL_API_KEY" \
     --model-name autoglm \
@@ -158,7 +158,7 @@ python -m bench_env.run \
 # Sample up to 3 distinct parameter instances per task, fixed seed
 python -m bench_env.run \
     --suite wechat --sample-n 3 --sample-seed 42 \
-    --parallel 8 --env-url http://localhost:4173 \
+    --parallel 8 --env-url http://127.0.0.1:4182 \
     --agent autoglm --model-name autoglm \
     --model-base-url "$MODEL_BASE_URL" --model-api-key "$MODEL_API_KEY" \
     --headless
@@ -167,7 +167,7 @@ python -m bench_env.run \
 python -m bench_env.run \
     --suite wechat --repeat-n 8 --pass-k 1,8 \
     --parallel 32 --isolation browsers \
-    --env-url http://localhost:4173 \
+    --env-url http://127.0.0.1:4182 \
     --agent autoglm --model-name autoglm \
     --model-base-url "$MODEL_BASE_URL" --model-api-key "$MODEL_API_KEY" \
     --headless

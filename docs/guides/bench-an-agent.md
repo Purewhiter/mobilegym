@@ -32,13 +32,15 @@ export MODEL_NAME=your-model-name
 python -m bench_env.run \
   --split test \
   --agent <flag> \
-  --env-url http://localhost:4173 \
+  --env-url http://127.0.0.1:4182 \
   --model-base-url "$MODEL_BASE_URL" \
   --model-api-key "$MODEL_API_KEY" \
   --model-name "$MODEL_NAME" \
   --parallel 8 --isolation pages \
   --headless
 ```
+
+(The `--env-url http://127.0.0.1:4182` examples assume the local nginx gateway started by `./scripts/server/start_nginx_gateway.sh` — recommended whenever `--parallel ≥ 8`.)
 
 Step budgets are derived automatically from each task's `difficulty` field: L1 = 15, L2 = 30, L3 = 45, L4 = 60, plus an extra +15 for AnswerSheet tasks.
 
@@ -57,13 +59,13 @@ Run 4 trials and compute pass@k in one shot:
 python -m bench_env.run \
   --split test --repeat-n 4 --pass-k 1,4 \
   --agent <flag> --model-name "$MODEL_NAME" \
-  --env-url http://localhost:4173 \
+  --env-url http://127.0.0.1:4182 \
   --model-base-url "$MODEL_BASE_URL" \
   --model-api-key "$MODEL_API_KEY" \
   --parallel 32 --isolation browsers --headless
 ```
 
-Details on the flags: [`bench_env/README.md` §Sampling &amp; Pass@k](../../bench_env/README.md#-sampling--pass-k).
+Details on the flags: [`bench_env/README.md` §Sampling &amp; Pass@k](../../bench_env/README.md#-sampling--passk).
 
 ## Where to go next
 

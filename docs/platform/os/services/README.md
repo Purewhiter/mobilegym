@@ -61,7 +61,7 @@ __SIM_TIME__.getConfig();                 // { mode, ... }
 | Parse a date string from the user | `TimeService.parseToTimestamp(str)` |
 | Construct a Date from a known epoch | `TimeService.fromTimestamp(ms)` |
 
-**Forbidden everywhere in `os/`, `apps/`, and `system/`:** `Date.now()` and `new Date()`. The lint rule rejects those two forms; prefer `TimeService.parseToTimestamp()` over `Date.parse()` for deterministic parsing.
+**Forbidden everywhere in `os/`, `apps/`, `system/`, and `device/`:** `Date.now()` and `new Date(...)` (`os/TimeService.ts` is exempt, and `device/engine.ts` / `device/main.ts` allow host `Date.now()` for session TTL and startup logs). The lint rule rejects those two forms; prefer `TimeService.parseToTimestamp()` over `Date.parse()` for deterministic parsing.
 
 ## LocationService
 
@@ -288,7 +288,7 @@ await FileSystem.deleteNode('/sdcard/Documents/report.txt');
 FileSystem.listDirectory('/sdcard/Documents');
 ```
 
-State is persisted (or volatile, depending on how the store is configured per build). External control via `window.__SIM_FS__`.
+Files and metadata live in the page's device server session (`device/fs.ts`: seeded from `public/sdcard` with session-scoped uploaded blobs, mirrored in memory by `os/FileSystemService.ts`) and reset cleanly on `__SIM__.reset()`. External control via `window.__SIM_FS__`.
 
 ## Display scaling
 
@@ -318,7 +318,7 @@ ContentResolver.update('content://contacts/contacts/c-42', { isFavorite: false }
 ContentResolver.delete('content://sms/messages/sms-7');
 ```
 
-Providers — Contacts, SMS, Media — each persist their own store at `os/providers/<Provider>.ts`. They appear in snapshots under `os.providers.<name>`, not under `os.services` (because they hold content, not service runtime).
+Providers — Contacts, SMS, Media — store their data in the page's device server session via `createProviderStore` (`os/providers/providerStore.ts`), mirrored by `os/providers/<Provider>.ts`. They appear in snapshots under `os.providers.<name>`, not under `os.services` (because they hold content, not service runtime).
 
 ## Broadcast bus (`__OS__.broadcast`)
 

@@ -33,7 +33,7 @@ const state = window.__SIM__.getState();
 
 This snapshot is the benchmark's source of runtime state. Catalog-backed judges combine it with shared catalog data through the device server. The full `getState()` schema, including per-app snapshots, is documented in [app-state-schema.md](app-state-schema.md). Key trees:
 
-- `state.os.settings` — `global` / `system` / `secure` / app-specific
+- `state.os.settings` — `global` / `system` (per-app settings live in `state.apps.<appId>.settings`; Android `Settings.Secure`-like state lives in `state.os.permissions` / `state.os.preferences`)
 - `state.os.hardware` — battery, wifi, cellular, sensors
 - `state.os.permissions` / `preferences`
 - `state.os.providers` — contacts, sms, media (shared content)
@@ -57,14 +57,14 @@ There is also `__SIM__.resetState()` which clears state without reloading — us
 
 ### `__SIM__.setState(patch, options?)`
 
-Merges a partial state into the live simulator. Use this to inject task-initial conditions.
+Merges a partial state into the live simulator and synchronizes affected device-backed stores with the device session. Use this to inject task-initial conditions.
 
 ```js
-window.__SIM__.setState({ apps: { wechat: { user: { id: 'u_42' } } } });
-window.__SIM__.setState(snapshot, { deep: true, reload: true });
+await window.__SIM__.setState({ apps: { wechat: { user: { id: 'u_42' } } } });
+await window.__SIM__.setState(snapshot, { deep: true, reload: true });
 ```
 
-`setState()` is synchronous. If `reload: true` is passed, it triggers `window.location.reload()` after applying the patch.
+`setState()` is asynchronous and returns `Promise<void>` — always `await` it before reading state or reloading. Multi-target patches are transactional: if any target rejects, earlier targets in the same call are rolled back. If `reload: true` is passed, it flushes pending writes and triggers `window.location.reload()` after the patch commits.
 
 ### `__SIM__.waitForData(appIds?)` / preload helpers / `warmUpAllApps()`
 

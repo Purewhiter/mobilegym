@@ -19,7 +19,7 @@ It is tempting to fold `apps/` into either the harness or the data. Both are wro
 
 The simulator is the environment the agent acts in and the judge reads state out of. Change how an app mutates its own state and you change what every task touching that app records — without editing a single task file, and without changing a byte of the dataset. A score moves and nothing in the other three axes accounts for it.
 
-The seam between **Simulator** and **Data** is behavior versus content: how liking a song mutates state is Simulator; which songs ship is Data. The seam between **Simulator** and **Harness** is the device versus the thing driving it: `bench_env/` never runs in the browser, `os/` and `apps/` only ever run there.
+The seam between **Simulator** and **Data** is behavior versus content: how liking a song mutates state is Simulator; which songs ship is Data. The seam between **Simulator** and **Harness** is the device versus the thing driving it: `bench_env/` drives the simulator from Python, while `os/`, `apps/`, `system/`, and `device/` (including Node-side `apps/*/device/` catalog modules) implement the simulated device itself.
 
 ### Why the task set is separate from the harness
 

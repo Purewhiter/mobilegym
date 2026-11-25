@@ -11,7 +11,7 @@ Use `TimeService` for all app-visible and judge-relevant time.
 | Replace `new Date(year, monthIndex, day, ...)` | `TimeService.fromLocalParts(...)` — `monthIndex` is 0-based, matching JS `Date` |
 | Parse date text | `TimeService.parseToTimestamp(str)` |
 
-Do not use bare `Date.now()` or `new Date(...)` in runtime code. ESLint enforces this for `os/`, `apps/`, and `system/`.
+Do not use bare `Date.now()` or `new Date(...)` in runtime code. ESLint enforces this for `os/`, `apps/`, `system/`, and `device/` (`os/TimeService.ts` is exempt, and `device/engine.ts` / `device/main.ts` allow host `Date.now()` for session TTL and startup logs).
 
 Benchmarks can control simulated time through `__SIM_TIME__`; app code should not bypass it.
 

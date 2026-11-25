@@ -23,7 +23,7 @@ export const routes = defineRoutes({
 - `path` uses react-router syntax; `:param` segments are typed and required when jumping there.
 - `search` lists the values a query key can take for discrete UI states (tabs, dialogs, sheets). Keys left out of `search` (a search keyword, an item id) accept any value.
 - `description` and `states` (optional) say what the page and each of its UI states show; they name the nodes of the explored graph. When `states` is given it is the list of states the page really has (`tab=all&sub=system`), otherwise every declared value of each key is one.
-- Every path must also be registered in the app's `<Routes>`.
+- Every path must also be registered in the app's `<ActivityRouteHost>` (or `<Routes>` in legacy apps not yet migrated).
 
 ## Jumping
 

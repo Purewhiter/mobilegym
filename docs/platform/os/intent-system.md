@@ -108,8 +108,8 @@ Typical use: SMS compose (one per recipient), share targets, document viewers.
 The OS finds an existing instance of this app's Task (by `rootAppId`) and:
 
 - Activates that Task.
-- Clears any Activities above the matching route.
-- Delivers the intent's extras to the existing instance via an `onNewIntent`-style hook.
+- Pops any Activities above the root Activity.
+- Stores the enriched intent on the root Activity via `setActivityIntent(taskId, activityId, intent)` and resets the root Activity's router history to `['/', route]`. Receiving pages read the payload via `getIntentPayload(activityId)` — there is no `onNewIntent` callback (see [`task-lifecycle.md`](task-lifecycle.md)).
 
 Typical use: main entry points that should be singletons (the WeChat home page, the launcher itself).
 
@@ -148,9 +148,9 @@ function onPickContact(contact: Contact) {
 | In WeChat, `startActivity(SMS)` — `launchMode: 'standard'` | New Task B, root = SMS, `launchedByTaskId = A` (one-shot pointer back to WeChat) |
 | In WeChat, `startActivityForResult(Alipay)` — `launchMode: 'standard'` | Same Task A; Alipay's Activity is **pushed onto A's stack**. Foreign-task isolation activates (see [`../app/module-contract.md`](../app/module-contract.md)). |
 | In WeChat, `startActivity(SMS)` — `launchMode: 'singleTask'`, SMS Task exists | Activates the existing SMS Task; clears any Activities above SMS's root |
-| Back from B in callee-finish scenario | B closes, `launchedByTaskId` consumed, A is reactivated |
+| Back from B in callee-finish scenario | B stays in Recents (router reset to `/`), `launchedByTaskId` is consumed, and A is reactivated |
 
-The framework's contract: **Tasks persist on recents by default** — back doesn't destroy them unless `wasExternallyRouted` says they were created solely from an external `openApp(id, route)` call. Closing a Task is opt-in (`closeApp`).
+The framework's contract: **Tasks persist in Recents by default** — Back never destroys a Task (even when `wasExternallyRouted` is set; that flag only controls whether reactivating from the Launcher clears `launchedByTaskId` — see [`task-lifecycle.md`](task-lifecycle.md)). Closing a Task is explicit (`closeApp` or Recents swipe-away).
 
 ## Deep links (URL schemes)
 

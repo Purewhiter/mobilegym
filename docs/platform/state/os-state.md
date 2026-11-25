@@ -52,7 +52,7 @@ The same Managers receive direct calls from `applyOsStatePatch()` when a bench i
 Stores registered with the flag set to `true` are tracked in `_registry` and walked by `snapshotOsStores()` / `resetAllOsStores()`. The two exceptions opt out:
 
 - **`OsStateStore`** sets `registerToServiceRegistry: false` — it has its own snapshot and reset paths because it's the canonical settings bucket.
-- **Provider stores** (`SmsProvider`, `ContactsProvider`, `MediaProvider`) also opt out of `_registry`, but opt **into** `_providerRegistry` instead. They surface in the snapshot under `os.providers.*` rather than `os.services.*`.
+- **Provider stores** (`SmsProvider`, `ContactsProvider`, `MediaProvider`) use `createProviderStore` (`os/providers/providerStore.ts`), which stores their data in the device server session and registers them into `_providerRegistry` via `registerProviderStore` in `os/createOsStore.ts`. They surface in the snapshot under `os.providers.*` rather than `os.services.*`.
 
 The snapshot under `os.services.*` deliberately **excludes notifications and clipboard** even though they're service-registered stores, because they're already surfaced at the top level under `os.notifications` and `os.clipboard`.
 
@@ -70,7 +70,8 @@ Keys actually used by the current code:
 | `__os_scenario_overrides__` | `os/managers/registry.ts` | Build + telephony overrides for bench scenarios. Separate from `os_state` so scenario injects don't pollute user-facing state. |
 | `os_clipboard_v1` | ClipboardService | Persisted clipboard contents. |
 | `launcher` | Launcher | Pinned apps, layout. |
-| `<manifest.id>` | App stores | One key per installed app, named exactly `manifest.id` (no suffix). |
+
+App stores (`createDeviceAppStore`), content providers (`createProviderStore`), and the virtual file system (`device/fs.ts`) do **not** persist in `localStorage` — they live in the per-tab device server session (see [`device-server.md`](device-server.md)).
 
 There is currently **no boot-time cleanup** of historical keys — if you find `os_quick_settings_v2` etc. in a localStorage dump, it's stale browser data; the simulator no longer creates those keys but doesn't actively purge them either.
 

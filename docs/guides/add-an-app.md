@@ -34,7 +34,7 @@ import type { AppManifest } from '@/os/types/manifest';
 import { IcLauncher } from './res/icons';
 
 export const manifest: AppManifest = {
-  id: 'habits',                       // appId — must be unique, also the localStorage key
+  id: 'habits',                       // appId — must be unique, also the device session app id
   packageName: 'com.example.habits',
   displayName: '习惯',                // user-facing zh name
   displayNameEn: 'Habits',            // user-facing en name (auto-injected into OS i18n)
@@ -64,7 +64,7 @@ export const manifest: AppManifest = {
 };
 ```
 
-The `id` field is your **appId** — it's the localStorage key, the URL anchor, and the only handle other code uses to refer to your app.
+The `id` field is your **appId** — it's the device session app id, the URL anchor, and the only handle other code uses to refer to your app.
 
 ## Step 2 — Add the entry component
 
@@ -72,8 +72,9 @@ The `id` field is your **appId** — it's the localStorage key, the URL anchor, 
 
 ```tsx
 import { useCallback, useContext, useEffect, useRef } from 'react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Route } from 'react-router-dom';
 import { useLocation, UNSAFE_NavigationContext } from 'react-router-dom';
+import { ActivityRouteHost } from '@/os/components/ActivityRouteHost';
 import { useAppNavigationHandler } from '@/os/hooks/useAppNavigationHandler';
 import { manifest } from './manifest';
 import { useNav } from '@/os/navigation';
@@ -128,10 +129,10 @@ function HabitsAppInner() {
   return (
     <>
       <HabitsNavigationHandler />
-      <Routes>
+      <ActivityRouteHost>
         <Route path="/" element={<HomePage />} />
         <Route path="/new" element={<NewHabitPage />} />
-      </Routes>
+      </ActivityRouteHost>
     </>
   );
 }
@@ -214,10 +215,10 @@ export const HABITS_CONFIG = {
 };
 ```
 
-Then a Zustand store under `apps/Habits/state.ts` (auto-discovered like `manifest.ts`):
+Then a device-backed Zustand store under `apps/Habits/state.ts` (auto-discovered like `manifest.ts`):
 
 ```ts
-import { createAppStoreWithActions } from '@/os/createAppStore';
+import { createDeviceAppStore } from '@/os/device/deviceStore';
 import { HABITS_CONFIG } from './data';
 
 type Habit = (typeof HABITS_CONFIG.habits)[number];
@@ -234,10 +235,11 @@ const initialState: HabitsState = {
   habits: HABITS_CONFIG.habits,
 };
 
-export const useHabitsStore = createAppStoreWithActions<HabitsState, HabitsActions>(
+export const useHabitsStore = createDeviceAppStore<HabitsState, HabitsActions>(
   'habits',
   initialState,
-  (set) => ({
+  { localKeys: [], syncSetState: true },
+  (_device, set) => ({
     toggleDay: (id: string) =>
       set((s) => ({
         habits: s.habits.map((h) =>
@@ -248,7 +250,7 @@ export const useHabitsStore = createAppStoreWithActions<HabitsState, HabitsActio
 );
 ```
 
-> ⚠️ **The first argument to `createAppStoreWithActions()` must equal `manifest.id`** — the OS uses it as the localStorage key, the store registry key, and the `__SIM__.getState().apps.<appId>` snapshot key.
+> ⚠️ **The first argument to `createDeviceAppStore()` must equal `manifest.id`** — the OS uses it as the device session app id, the store registry key, and the `__SIM__.getState().apps.<appId>` snapshot key. App state lives in the device server session (never `localStorage`); list page-only scratch keys such as `_temp` in `localKeys`. For apps that need a server-side catalog or commands, see [`../platform/state/device-server.md`](../platform/state/device-server.md).
 
 ## Step 6 — Validate
 

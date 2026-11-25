@@ -6,11 +6,11 @@ Silent traps and host limits that affect `bench_env` at production scale. Each i
 
 ## 1. `--processes N --isolation contexts` silently lowers SR
 
-**Symptom.** No crash, no error logs. SR drops by roughly 4–5 percentage points compared to an equivalent `--isolation pages` run. The regression concentrates on tasks that inject seed state in `_post_sample`.
+**Symptom.** No crash, no error logs. Historically, SR dropped by roughly 4–5 percentage points compared to an equivalent `--isolation pages` run, concentrated on tasks that inject seed state in `_post_sample`.
 
-**Mechanism.** Under multi-process sharding, all N contexts inside a single Chromium begin `reset` simultaneously through `asyncio.gather` with no stagger. IndexedDB hydrate completes *after* `_post_sample` has called `setState`, and silently overwrites the injected seed values. The race window does not fire on `--isolation pages` (pages share an IDB origin so hydrate is already warm when the second page resets) and does not fire on single-process `contexts` (natural ramp staggering keeps the window narrow).
+**Mechanism.** Under multi-process sharding, all N cold `BrowserContext`s inside a single Chromium begin `reset` and cold origin boot simultaneously through `asyncio.gather` with no stagger (originally hitting an IndexedDB hydrate race before v0.2.0). Since v0.2.0, the simulator no longer uses IndexedDB: app state, providers, and the virtual file system live in per-page DeviceServer sessions (`mg_device_session` in `sessionStorage`), while OS-level settings (`OsStateStore`, `ClipboardService`, etc.) are namespaced per tab in `localStorage` via `os/storageIsolation.ts` (`tab` mode). Under `--isolation pages`, every page already gets isolated per-tab storage and its own device session while sharing warm browser caches (HTTP cache, compiled JS, Service Worker) instead of spinning up N cold contexts in parallel.
 
-**Workaround.** Use `--isolation pages` for all multi-process runs. It is the production default and is faster than `contexts` in practice.
+**Workaround.** Always use `--isolation pages` for multi-process runs. It is the production default, provides full per-tab state isolation via `storageIsolation` + DeviceServer sessions, and is both faster and more stable than `contexts` in practice.
 
 ---
 

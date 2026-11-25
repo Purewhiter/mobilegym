@@ -1191,5 +1191,5 @@ For the full rules, Path A/B decisions, and `get_expected_response` override sce
 
 ## After writing
 
-- Run tests (`pytest bench_env/tests/test_<suite>.py -m "not live" -v`) — see [`TASK_TESTING_GUIDE.md`](TASK_TESTING_GUIDE.md)
+- Run tests (`pytest bench_env/tests/<suite>/test_tasks.py -m "not live" -v`) — see [`TASK_TESTING_GUIDE.md`](TASK_TESTING_GUIDE.md)
 - Walk through the final checklist in [`TASK_CODE_SPEC.md`](TASK_CODE_SPEC.md)

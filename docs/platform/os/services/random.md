@@ -1,6 +1,6 @@
 # RandomService — seeded randomness
 
-Apps must not call `Math.random()`, `crypto.randomUUID()` or `crypto.getRandomValues()` (ESLint enforces this for `os/`, `apps/` and `system/`). Every random value a page shows or stores — seat numbers, verification codes, generated ids, shuffled lists, decorative numbers — comes from `os/RandomService.ts`, so an episode is reproducible from its seed.
+Apps must not call `Math.random()`, `crypto.randomUUID()` or `crypto.getRandomValues()` (ESLint enforces this for `os/`, `apps/`, `system/`, and `device/`). Every random value a page shows or stores — seat numbers, verification codes, generated ids, shuffled lists, decorative numbers — comes from `os/RandomService.ts`, so an episode is reproducible from its seed.
 
 ## Two kinds of seed
 

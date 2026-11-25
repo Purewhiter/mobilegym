@@ -29,7 +29,7 @@
 
 - **`2026-11-23`** 🚀 `v0.2.0` + `data-v0.2.0` —— 引入共享 **Device Server** 架构（`device/`）、类 Fragment 路由栈（`ActivityRouteHost`）、Redmi HyperOS 状态栏/导航栏、离线镜像的 X / Reddit 媒体数据集（`data-v0.2.0`）以及多项任务与判题对齐。详见 [`CHANGELOG.md`](CHANGELOG.md)。
 - **`2026-08-21`** 🎉 我们的论文被 **EMNLP 2026 Main Conference** 接收。
-- **`2026-06-27`** 🚀 发布 `v0.1.0`版本 —— **在线 RL 训练代码**（[`mobilegym-rl/`](mobilegym-rl)）已开源。首个稳定版本，推荐用于实验。
+- **`2026-06-27`** 🚀 发布 `v0.1.0` 版本 —— 首个稳定版本，开源 **在线 RL 训练代码**（[`mobilegym-rl/`](mobilegym-rl)）。
 - **`2026-05`** 🎉 代码、benchmark 与 Sim-to-Real 配方正式开源。
 - **`2026-05`** 📄 论文预印本 arXiv → [arxiv.org/abs/2605.26114](https://arxiv.org/abs/2605.26114)。
 - **`2026-04`** 🧪 发布 9-agent 排行榜，**Gemini 3.1 Pro** 以 **58.8% SR** 居首。
@@ -83,7 +83,7 @@
 - 🏗️ **模块化设计。** 新 App 通过 manifest 自动注册 —— **不需要改 OS 或 benchmark 层任何代码**。新任务、新 Agent、新判题、新 reward function 同样如此。
 - 🧪 **Sim-to-Real 实证有效。** 仿真训练 95.1% 的增益迁移到真机 Redmi Note 12 Turbo。我们追求的是**行为保真，不是像素保真**。
 - 📝 **AnswerSheet 答题卡协议。** 自由文本判题已死 —— Agent 在结构化表单里按字段类型填空，从根上杜绝「思维链文本水过字符串匹配」。
-- 🧱 **声明式导航。** 每个 App 的所有路由、跳转、动作都建模为有限状态机，既驱动运行时也驱动静态分析（BFS、轨迹枚举、任务生成），由任务作者工具复用。
+- 🧱 **类型化路由与可探索导航。** 每个 App 在 `routes.ts` 中声明页面及 URL 驱动的界面状态，通过类型化手势 Hook（`bindNav` / `bindBack` / `bindTap`）绑定交互控件，并可通过 `scripts/explore_nav_graph.py` 在运行时探索和对比导航图。
 
 <br/>
 
@@ -175,6 +175,10 @@ rm mobilegym-data-v0.2.0-core.tar.gz mobilegym-data-v0.2.0-social.tar.gz
 > 需要 **Node ≥ 22** 和 **Python ≥ 3.11**，推荐用 conda 环境。
 > 数据集采用 CC BY-NC 4.0 —— 详见 [`LICENSE-DATA`](LICENSE-DATA) 与 [`mobilegym-data/DISCLAIMER.md`](mobilegym-data/DISCLAIMER.md)。
 
+### 1.5. 配置模拟器 API Key（可选）
+
+对于标准 benchmark 评测，模拟器 API Key 是可选的；但配置后可获得更好的本地视觉与在线回退体验（Google 地图在线回退、天气实时数据、内置 OS LLM 或重新抓取快照数据）。详见 [`.env.example`](.env.example) 与 [docs/getting-started.md](docs/getting-started.md#configure-simulator-keys-optional)。
+
 ### 2. 启动模拟器
 
 按你要做的事情选对应的启动方式：
@@ -183,18 +187,18 @@ rm mobilegym-data-v0.2.0-core.tar.gz mobilegym-data-v0.2.0-social.tar.gz
 | :--- | :--- | :--- |
 | 🖐️ 手动浏览 / 开发 | `npm run dev` | `http://localhost:3000` |
 | 🤖 单 Agent 评测（≤ 8 并行） | `npm run build && npm run preview -- --port 4173` | `http://localhost:4173` |
-| 🚀 大规模 benchmark / RL（≥ 8 并行） | `./scripts/server/start_nginx_gateway.sh`（见下方） | `https://localhost:4180` |
+| 🚀 大规模 benchmark / RL（≥ 8 并行） | `./scripts/server/start_nginx_gateway.sh`（见下方） | `http://127.0.0.1:4182` / `https://localhost:4180` |
 
-> 🚀 **大规模 benchmark / RL —— 用 nginx gateway。** `npm run preview` 仍然是单进程，过 8 个并行 rollout 就会成为瓶颈。仓库自带一个一键脚本，会生成自签名证书并启动 nginx（HTTP/2、8 个 worker）+ API gateway + 多分片 Device Server（`DEVICE_WORKERS`，默认 2 个）：
+> 🚀 **大规模 benchmark / RL —— 用 nginx gateway。** `npm run preview` 仍然是单进程，过 8 个并行 rollout 就会成为瓶颈。仓库自带一个一键脚本，会生成自签名证书并启动 nginx（8 个 worker，本机回环明文 HTTP `127.0.0.1:4182` + HTTP/2 TLS `:4180`）+ API gateway + 多分片 Device Server（`DEVICE_WORKERS`，默认 2 个）：
 >
 > ```bash
 > conda install -c conda-forge nginx                # 一次性安装，如果还没装
 > npm run build
-> ./scripts/server/start_nginx_gateway.sh           # → https://localhost:4180
+> ./scripts/server/start_nginx_gateway.sh           # → http://127.0.0.1:4182 & https://localhost:4180
 > # 停止：./scripts/server/start_nginx_gateway.sh stop
 > ```
 >
-> 跑 benchmark 时传 `--env-url https://localhost:4180`。`bench_env` 已经设置了 `ignore_https_errors`，自签证书开箱可用。
+> 本机跑评测推荐传 `--env-url http://127.0.0.1:4182`（明文 HTTP 可保留 Chromium HTTP 缓存，避免自签证书导致每次重载全量重下 bundle）；跨机访问传 `--env-url https://<host>:4180`（`bench_env` 已自动设置 `ignore_https_errors`）。
 
 ### 3. 用自然语言指挥 Agent
 
@@ -213,6 +217,10 @@ python -m bench_env.run \
 # 列出全部任务模板
 python -m bench_env.run --list
 
+# 手动模式 —— 自己操作手机，无需模型（适合首次上手与调试判题；支持 --task-id / --suite / --split）
+python -m bench_env.run --task-id wechat.ReadMyWxid --agent human \
+  --env-url http://localhost:4173
+
 # 跑单个任务
 python -m bench_env.run --task-id wechat.ReadMyWxid \
   --env-url http://localhost:4173 \
@@ -223,10 +231,10 @@ python -m bench_env.run --suite wechat --parallel 4 \
   --env-url http://localhost:4173 \
   --agent autoglm --model-name autoglm-phone-9b
 
-# 跑完整 test split，并打开 VLM 判官做 sanity check（论文 §6.5）
+# 跑完整 test split（256 任务；sim 模式下默认 --judge-mode auto 走确定性状态判题，
+# 仅在显式配置 --judge-mode vlm 或真机模式时才启用 VLM 判官）
 python -m bench_env.run --split test --parallel 8 \
   --env-url http://localhost:4173 \
-  --judge-mode auto \
   --agent autoglm --model-name autoglm-phone-9b
 
 # 大规模并行 —— 128 路 rollout，16 进程 × 16 浏览器（每浏览器 8 个 page）
@@ -234,7 +242,7 @@ python -m bench_env.run --split test --parallel 8 \
 python -m bench_env.run --split test \
   --parallel 128 --processes 16 --browsers 16 --isolation pages \
   --headless \
-  --env-url https://localhost:4180 \
+  --env-url http://127.0.0.1:4182 \
   --agent autoglm --model-name autoglm-phone-9b
 ```
 
@@ -261,7 +269,7 @@ python -m bench_env.run --split test \
 | 微信 (WeChat) | 支付宝 (Alipay) | 哔哩哔哩 (Bilibili) | 铁路 12306 |
 | 小红书 (RedNote) | eBay | Spotify | 地图 (Maps) |
 | X (Twitter) | | 微信读书 | 腾讯会议 |
-| Reddit | | | |
+| Reddit | | | 天气 (Weather) |
 
 ### 系统 App
 
@@ -291,7 +299,7 @@ MobileGym 是一个三层栈 —— 每层之间通过清晰的契约耦合。
                                    │  （输出截图，输入动作）
 ┌──────────────────────────────────┴─────────────────────────────────┐
 │ 📱 Apps 层  (apps/<Name>, system/<Name>)                            │
-│    • manifest · MemoryRouter · 声明式导航 FSM                       │
+│    • manifest · MemoryRouter · routes.ts + ActivityRouteHost       │
 │    • 分层状态（world data 只读 + runtime overlay 可写）             │
 └──────────────────────────────────┬─────────────────────────────────┘
                                    │  IntentResolver · BackDispatcher
@@ -379,7 +387,7 @@ apps/MyApp/
 | 自动生成的 App 状态 schema | [docs/api/app-state-schema.md](docs/api/app-state-schema.md) |
 | 端到端跑 benchmark | [bench_env/README.md](bench_env/README.md) |
 
-> 🧑‍💻 如果你是 AI 编程助手（Cursor、Copilot、Claude Code 等），先看 [AGENTS.md](AGENTS.md) 和 `.cursor/rules/`。
+> 🧑‍💻 如果你是 AI 编程助手（Cursor、Copilot、Claude Code 等），先看 [AGENTS.md](AGENTS.md)。
 
 <br/>
 
@@ -398,10 +406,9 @@ mobilegym/
 │   ├── runner/         # 评测编排（并行、pass@k、重试）
 │   └── splits/         # test / train / payment / high_risk 列表
 ├── mobilegym-rl/       # 在线 RL 训练 pipeline（vendored rLLM + verl + model gateway）
-├── scripts/            # 导航产物生成、lint、schema dump、IME 字典构建
+├── scripts/            # 运行时导航图探索、lint、schema 导出、服务网关与 IME 字典构建
 ├── docs/               # 规范与设计文档
-├── paper/              # 论文 LaTeX 源码与图
-├── public/             # 生成的 nav graph、action tasks、viewer
+├── public/             # 静态资源（虚拟 sdcard 初始文件、IME 拼音词典、图标、run explorer）
 └── mobilegym-data/     # 可替换的默认 App 数据（合成 + 脱敏）
 ```
 

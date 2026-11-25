@@ -26,7 +26,7 @@ The generated live schema is [../../api/app-state-schema.md](../../api/app-state
 
 ## Reset / Inject / Clone
 
-`__SIM__.reset()` resets runtime state to defaults. `__SIM__.setState(patch)` injects benchmark setup state. Parallel RL uses snapshot/clone semantics, so app state must be serializable and deterministic.
+`await __SIM__.reset()` resets runtime state and starts a fresh device session. `await __SIM__.setState(patch)` asynchronously injects benchmark setup state (synchronizing targeted device-backed stores). Parallel RL uses snapshot/clone semantics, so app state must be serializable and deterministic.
 
 ## Related Docs
 

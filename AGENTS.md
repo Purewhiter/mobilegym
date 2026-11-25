@@ -19,7 +19,7 @@ User-facing documentation under `docs/` and `bench_env/docs/` is in **English**.
 npm run lint          # Lint runtime code under os/, apps/, system/, and device/
 ```
 
-Current rule: bare `Date.now()` and any form of `new Date(...)` (including parameterised forms — they must go through `TimeService`) are forbidden, and so are `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` (they must go through `RandomService`). `<Outlet />` / `<Routes>` inside a plain scroll div is forbidden too (use `RouteScrollContainer`). Config lives in `eslint.config.js`.
+Current rule: bare `Date.now()` and any form of `new Date(...)` (including parameterised forms — they must go through `TimeService`) are forbidden, and so are `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` (they must go through `RandomService`). `<Outlet />` / `<Routes>` / `<ActivityRouteHost>` inside a plain scroll div is forbidden too (use `RouteScrollContainer`). Config lives in `eslint.config.js`.
 
 ### Navigation Graph (run after changing navigation)
 
@@ -58,7 +58,7 @@ The simulated Android system:
 - **`IntentResolver.ts`** — Intent matching, chooser state management, startActivityForResult
 - **`AppNavigatorRegistry.ts`** — Event-driven app/activity navigator registration. Uses CustomEvent + Promise pattern (replaces polling). Navigator `navigate(path, options?)` accepts optional `{ replace?: boolean }`. `openApp` pushes an explicit route in both new and existing tasks.
 - **`SystemShell.tsx`** — Desktop, status bar, gesture handling, app rendering container (the chrome lives in `components/StatusBar`, `GestureBar`, `EdgeGestures`, `RecentsOverlay`; per-Activity hosting in `components/ActivityHost`). Apps stay mounted when backgrounded (hidden via `display:none`), preserving React state. Implements **adjustResize**: wraps each Activity in a `data-adjust-resize` div that shrinks by keyboard height when keyboard is visible, so App flex layouts auto-adapt. When keyboard is active, the container gets `data-keyboard-active` attribute — elements with `data-hide-on-keyboard` are automatically hidden via global CSS
-- **`AppStateRegistry.ts`** — Dual-layer state: runtime registry (from mounted apps) + persistent readers (localStorage fallback). External access via `getAllAppStates()`
+- **`AppStateRegistry.ts`** — Thin shell forwarding `getAllAppStates()` to `getAllStoreStates()` in `os/createAppStore.ts` (reads registered Zustand app stores)
 - **`types.ts`** — Core type definitions (`AppId = string`). `AppId` is a plain string alias — apps are auto-discovered, no manual type union needed
 - **`types/manifest.ts`** — `AppManifest` type definition (id, packageName, displayName, displayNameEn, aliases, version, icon, theme, etc.)
 - **`data/appRegistry.tsx`** — App registry: auto-discovers manifests (`apps/*/manifest.ts`, `system/*/manifest.ts`) and entry components (`apps/*/*App.tsx`, `system/*/*App.tsx`) via `import.meta.glob`. **New apps do NOT need to register here**
@@ -66,7 +66,7 @@ The simulated Android system:
 - **`hooks/useAppNavigationHandler.ts`** — Unified App navigation registration hook. Registers with `AppNavigatorRegistry` / `BackDispatcher` / `AppLifecycle` and keeps a shadow `HistoryTracker` in sync to support `popTo`. `openApp` pushes its target onto the MemoryRouter, so Back returns to the root page of a new Task or the previous page of an existing Task. `startActivity({newTask:true})` pushes a new Activity at the OS layer (with its own `activityId`, finishable independently via `finishActivity()`). **Foreign Task isolation**: when `task.rootAppId !== appId`, app-level registration is skipped and only the activity-level navigator is used
 - **`utils/memoryHistory{Tracker,PopTo}.ts`** — Shadow history stack (react-router-dom@7 MemoryHistory does not expose entries). `HistoryTracker` mirrors MemoryRouter location changes; `findPopToDelta()` returns the `go(-delta)` step count; `popTo()` calls `navigator.go(-delta)` to rewind, then the caller invokes `navigate(url)` to finish the push/replace (mirroring Android's `popUpTo`)
 - **`createOsStore.ts`** — OS-layer Zustand store factory. Provides `createOsStore` (persistent) and `createVolatileOsStore` (non-persistent), with a built-in store registry (`resetAllOsStores()` / `snapshotOsStores()`) used by `__SIM__.reset()` and `__SIM__.getState()`. Pass `registerToServiceRegistry: false` to opt out of registration (e.g. OsStateStore)
-- **`OsStateStore.ts`** — Unified Android data-model store, holding `settings` (global / system / secure / app-specific), `hardware` (battery / wifi / cellular / sensors), `permissions`, `preferences`. Persisted under the `os_state` localStorage key. `build` and `telephony` info are managed via overrides in `managers/registry.ts` (which also supports bench_env scenario injection)
+- **`OsStateStore.ts`** — Unified Android data-model store, holding `settings` (`global` / `system`), `hardware` (battery / wifi / cellular / sensors), `permissions`, `preferences` (per-app settings live in `apps.<appId>.settings`; `Settings.Secure`-like state lives in `permissions` / `preferences`). Persisted under the `os_state` localStorage key. `build` and `telephony` info are managed via overrides in `managers/registry.ts` (which also supports bench_env scenario injection)
 - **Managers (`os/managers/`)** — `ConnectivityManager`, `BatteryManager`, `AudioManager`, `DisplayManager` are write facades over OsStateStore-specific domains; they encapsulate constraint logic (e.g., airplane mode cascade-disables Wi-Fi / BT / cellular, volume clamping, brightness range) and side effects (broadcast notifications). `managers/registry.ts` handles preference-key → Manager routing and build/telephony overrides
 - **System Services** — **Persistence rule: data persists, UI / runtime state does not (refresh = restart)**. Apps must use OS services in place of native APIs: `Date.now()` → `TimeService`; `Math.random()` → `RandomService` (seeded per episode, see `docs/platform/os/services/random.md`); `navigator.geolocation` → `LocationService`; `fetch` → `NetworkService` (`netJson` / `netFetch`). Services are accessed as sub-properties of `window.__OS__` (e.g. `__OS__.notifications`, `__OS__.keyboard`). `ClipboardService` is persistent; `NotificationService` / `KeyboardService` / `PermissionService` etc. are volatile
 - **System Providers** — Shared data such as contacts / SMS / media lives in `os/providers/*Provider.ts`, kept in the page's device session via `createProviderStore` (`os/providers/providerStore.ts`; not in localStorage, not part of the `os.services` snapshot); Apps access them through `ContentResolver.query / insert / update / delete`. `__SIM__.getState()` exposes Provider snapshots explicitly under `os.providers.*`
@@ -80,7 +80,7 @@ Each app follows a standard structure:
 - **`routes.ts`** — The app's route table (`defineRoutes` from `os/navigation/routes`): every page path and the finite UI states it keeps in its URL (`search: { dialog: ['chat', 'exit'] }`). Jumps are written in code against it; there is no transition table
 - **Navigation** — Pages jump with the shared `os/navigation` hooks: `bindNav(routes.x, { params, search, replace })` on controls, `nav.push / nav.replace / nav.back` in handlers. **Business pages must NOT use `useNavigate()` directly**
 - **`hooks/use<AppName>Gestures.ts`** — Thin wrapper over `useNavGestures()` (`bindNav`, `bindBack`, `bindTap` for in-place actions, `nav`); add app-specific behaviour here only (e.g. X disables bindings on inactive tabs)
-- **`context/<AppName>Context.tsx`** — State management via React Context; registers with `AppStateRegistry` on mount
+- **`state.ts`** — Device-backed Zustand store (`createDeviceAppStore`), auto-discovered by the OS (`import.meta.glob(['./apps/*/state.ts', './system/*/state.ts'])`)
 - **`res/`** — App resources aligned with Android `res/values/*`:
   - `colors.ts`, `strings.ts`, `dimens.ts` (and optional `colors.states.ts`, `icons.tsx`)
 - **`assets/`** — App-owned binary assets (images/icons/raw/fonts, etc.) loaded via Vite `import` (avoid `public/<appName>/...` URLs)
@@ -119,7 +119,7 @@ Python-based evaluation framework using Playwright. Tasks are organized into sui
   - **Do not import `BackDispatcher` directly in the App layer** — it's an OS-internal module; Apps gain back-key support indirectly via the URL + navigation stack
 - Business pages must never use `useNavigate()`/`navigate()` directly — only `bindNav` / `nav` (a path string from an intent or deep link goes through `nav.toPath`)
 - A jump that only applies in some states (only while a dialog is closed, say) is plain code: bind it only where it applies
-- New route paths must be registered in the app's `<Routes>` in `<AppName>App.tsx`
+- New route paths must be registered in the app's `<ActivityRouteHost>` in `<AppName>App.tsx`
 
 ### Adding a New App
 
@@ -143,7 +143,7 @@ Convention details:
 - Return/close buttons must use `bindBack()` (`system.back`)
 - Only tag controls that actually do something — no tags on unimplemented placeholders
 - Scrollable containers need `data-scroll-container` + `data-scroll-direction` attributes
-- A layout scroller around routed pages (`<Outlet />` / `<Routes>`) must be `os/components/RouteScrollContainer` (new page starts at top, back restores, `rememberPaths` for main tabs); a plain div lets pages inherit each other's scroll position, which varies with frame timing
+- A layout scroller around routed pages (`<Outlet />` / `<Routes>` / `<ActivityRouteHost>`) must be `os/components/RouteScrollContainer` (new page starts at top, back restores, `rememberPaths` for main tabs); a plain div lets pages inherit each other's scroll position, which varies with frame timing
 - An App's routed pages go in `os/components/ActivityRouteHost` (drop-in for `<Routes>`, main tabs in `persistent`): pages below the top of the back stack stay mounted but hidden, and run their effects again when shown, so effects must be safe to repeat and visible UI must not wait on timers an effect cleanup clears. Rules in `docs/platform/app/module-contract.md`
 
 ### State and Data
@@ -268,7 +268,7 @@ When JS does pixel math against an element's height (e.g. `scrollTop = index * i
 If the screenshot / requirements are insufficient to infer any of the following, **ask before writing code** — do not extrapolate or invent requirements:
 
 - Target `AppName` and `routePath` (pathname template)
-- Whether there are discrete UI states like tab / modal / menu / select (must land in `uiStates`)
+- Whether there are discrete UI states like tab / modal / menu / select (must land in `search` on the page's `routes.ts` entry)
 - Entries that need parameter differentiation (Tab target value, list-item id, etc.; determines `data-trigger-params` / `data-action-params`)
 - Whether the entry is a **transition** (changes URL) or an **action** (does not change URL)
 - pathname naming must align with existing repo conventions ("我" / "Me" is always `/me`, "探索" / "Explore" is `/explore`, etc.); when the screenshot only has Chinese copy, agree on the English token with the user before writing
@@ -282,7 +282,7 @@ After receiving a screenshot, the first step is to **describe its contents in de
 - Describe the interactive controls (buttons / inputs / switches / list items) and their expected behaviour (navigate, open modal, change state)
 - Identify elements that need parameterising (each list item's id, each tab's target)
 
-When there are multiple screenshots, first describe how they relate (different states of the same page? adjacent pages? a popup?), then decide the `uiStates` / subroute split.
+When there are multiple screenshots, first describe how they relate (different states of the same page? adjacent pages? a popup?), then decide the `routes.ts` `search`-state / subroute split.
 
 The implemented page should match the screenshot (layout, styling, visual hierarchy); business data (contacts, message contents, orders) does not need word-for-word fidelity, but the **presentation logic must match**.
 
@@ -291,7 +291,7 @@ The implemented page should match the screenshot (layout, styling, visual hierar
 Land code in this order:
 
 1. `routes.ts` — add the new pages and the UI states they keep in the URL
-2. `<Routes>` in `<AppName>App.tsx` — register the route components
+2. `<ActivityRouteHost>` in `<AppName>App.tsx` — register the route components
 3. `data/defaults.json` / `state.ts` — prepare the replaceable default data / runtime state
 4. `pages/` — implement the UI with `bindNav` / `bindBack` / `nav` and action bindings
 5. Run `npx tsc --noEmit` and explore the app (`scripts/explore_nav_graph.py`) to confirm every control lands where intended

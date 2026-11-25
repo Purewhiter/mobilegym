@@ -17,7 +17,7 @@ SmsGateway.receiveMessage({
 }): void;
 ```
 
-`sendVerificationCode` generates a random numeric code (using `crypto.getRandomValues` when available, falling back to `Math.random`), renders the template, delivers the SMS, and **returns the code** so the calling app can store and verify it locally. The template interpolates only `{app}` (substituted with `from`) and `{code}`; any other `{...}` placeholder is left literal.
+`sendVerificationCode` generates a seeded numeric code via `RandomService` (`digits(nextStream('os.smsCode'), len)`), renders the template, delivers the SMS, and **returns the code** so the calling app can store and verify it locally. The template interpolates only `{app}` (substituted with `from`) and `{code}`; any other `{...}` placeholder is left literal.
 
 `receiveMessage` injects an arbitrary SMS body — no template, no verification semantics.
 
@@ -105,7 +105,7 @@ window.__OS__.sms.receiveMessage({ from: 'Mom', body: 'on my way' });
 
 ## Verification code template storage
 
-The default template lives inside `SmsGateway`. Apps that customize the message (e.g. their own brand wrapper) should keep the literal in `res/strings.ts` + `res/strings.en.ts`, not hardcoded in `state.ts` / page components. (Older apps such as Wechat / Railway12306 still hardcode templates — that's tracked in `docs/pending/`.)
+The default template lives inside `SmsGateway`. Apps that customize the message (e.g. their own brand wrapper) should keep the literal in `res/strings.ts` + `res/strings.en.ts`, not hardcoded in `state.ts` / page components. (Older apps such as Wechat / Railway12306 still hardcode templates.)
 
 ## Related Docs
 

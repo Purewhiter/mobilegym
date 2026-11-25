@@ -26,9 +26,7 @@ apps/<Name>/
 │   └── *.json or loader.ts       # optional — large world data (lazy-loaded)
 ├── types.ts                      # app-level TypeScript types
 ├── constants.ts                  # structural constants (tabs, feature flags)
-├── context/<Name>Context.tsx     # optional — React Context provider for app state
-├── hooks/
-│   └── use<Name>Gestures.ts      # app-specific gesture hook wrapping useTriggerGestures
+├── context/<Name>Context.tsx     # optional — React Context provider for UI helpers
 ├── pages/                        # page components
 └── components/                   # shared in-app components
 ```
@@ -44,7 +42,7 @@ import type { AppManifest } from '@/os/types/manifest';
 import { IcLauncher } from './res/icons';
 
 export const manifest: AppManifest = {
-  id: 'habits',                    // appId — unique, also the localStorage key
+  id: 'habits',                    // appId — unique, also the device session app id
   packageName: 'com.example.habits',
   displayName: '习惯',
   displayNameEn: 'Habits',         // injected into OS i18n; no os/i18n/en.ts edit
@@ -81,7 +79,7 @@ export const manifest: AppManifest = {
 
 Rules:
 
-- `id` is the **appId** — every cross-reference (`__OS__.openApp('habits')`, the localStorage key, `apps.habits` in `__SIM__.getState()`) uses this string. Lowercase, no spaces.
+- `id` is the **appId** — every cross-reference (`__OS__.openApp('habits')`, the device session app id, `apps.habits` in `__SIM__.getState()`) uses this string. Lowercase, no spaces.
 - The directory name doesn't have to equal `id` — `apps/Wechat/` has `id: 'wechat'`. OS maps directory → id via the manifest.
 - `theme.colors` gets injected as CSS custom properties (`--app-primary`, `--app-text-primary`, …). Tailwind classes like `text-app-primary` are wired in `app.css` via Tailwind v4 `@theme inline`.
 - `displayNameEn` is auto-merged into the OS English string table — you don't edit `os/i18n/en.ts`.
@@ -133,7 +131,7 @@ Four non-obvious rules:
 
 1. **`useAppNavigationHandler` must be called inside the `MemoryRouter`.** It registers your app's navigator with `AppNavigatorRegistry` (so the OS can `openApp(id, '/some/path')`), wires the app-level back handler (priority 100) into `BackDispatcher`, broadcasts lifecycle events into `AppLifecycle`, and keeps a shadow `HistoryTracker` in sync so `popTo()` works.
 2. **No `useNavigate()` from `react-router` in pages.** Use `bindNav` / `nav` from `os/navigation` with the app's route table, so every jump is typed and every control is tagged. See [`../navigation/routes.md`](../navigation/routes.md).
-3. **Routed pages that share a layout scroller go in `<RouteScrollContainer>`, never a plain `overflow-y-auto` div** (ESLint blocks `<Outlet />` / `<Routes>` inside one). A plain div survives navigation, so the next page inherits the previous page's `scrollTop`, clamped to its own height. How far it is clamped depends on frame timing (store updates commit at once, react-router commits the route change later in a transition), so identical actions end at different scroll positions from run to run. `RouteScrollContainer` (`os/components/RouteScrollContainer.tsx`) decides the position from the navigation alone: a new page starts at the top, back (POP) returns to where that entry was left, search-only changes (URL dialogs) keep it, and paths in `rememberPaths` (main tabs rendered in the same container) reopen where they were left. It renders `data-scroll-container` (`name`, default `main`) and `data-scroll-direction="vertical"` itself.
+3. **Routed pages that share a layout scroller go in `<RouteScrollContainer>`, never a plain `overflow-y-auto` div** (ESLint blocks `<Outlet />` / `<Routes>` / `<ActivityRouteHost>` inside one). A plain div survives navigation, so the next page inherits the previous page's `scrollTop`, clamped to its own height. How far it is clamped depends on frame timing (store updates commit at once, react-router commits the route change later in a transition), so identical actions end at different scroll positions from run to run. `RouteScrollContainer` (`os/components/RouteScrollContainer.tsx`) decides the position from the navigation alone: a new page starts at the top, back (POP) returns to where that entry was left, search-only changes (URL dialogs) keep it, and paths in `rememberPaths` (main tabs rendered in the same container) reopen where they were left. It renders `data-scroll-container` (`name`, default `main`) and `data-scroll-direction="vertical"` itself.
 
 ```tsx
 <RouteScrollContainer className="h-full overflow-y-auto no-scrollbar">
@@ -166,11 +164,11 @@ Pages jump against it (`bindNav(routes.habit, { params: { habitId }, search: { s
 
 ## `state.ts` (optional but standard)
 
-If your app has any in-memory state, create it through the MobileGym app-store factory so the OS can discover, snapshot, reset, and adapt it:
+If your app has any persisted runtime state, create it through `createDeviceAppStore` (`os/device/deviceStore.ts`) so the OS can discover, sync with the device server session, snapshot, reset, and adapt it (never persist app state to `localStorage`):
 
 ```ts
 // apps/Habits/state.ts
-import { createAppStoreWithActions } from '@/os/createAppStore';
+import { createDeviceAppStore } from '@/os/device/deviceStore';
 import { HABITS_CONFIG } from './data';
 
 type HabitsState = {
@@ -181,10 +179,11 @@ type HabitsActions = {
   toggleDay: (id: string) => void;
 };
 
-export const useHabitsStore = createAppStoreWithActions<HabitsState, HabitsActions>(
+export const useHabitsStore = createDeviceAppStore<HabitsState, HabitsActions>(
   'habits',
   { habits: HABITS_CONFIG.habits },
-  (set) => ({
+  { localKeys: [], syncSetState: true },
+  (_device, set) => ({
     toggleDay: (id) =>
       set((s) => ({
         habits: s.habits.map(h => h.id === id ? { ...h, doneToday: !h.doneToday } : h),
@@ -195,8 +194,8 @@ export const useHabitsStore = createAppStoreWithActions<HabitsState, HabitsActio
 
 Two contracts:
 
-1. **The first `createAppStore*` argument is the appId** — it must equal `manifest.id`. It is also the default localStorage key.
-2. **Factory registration** — `createAppStore` / `createAppStoreWithActions` registers the store in the app-store registry. The OS eagerly imports `apps/*/state.ts` and `system/*/state.ts`, but a bare Zustand store is not enough for snapshots.
+1. **The first `createDeviceAppStore` argument is the appId** — it must equal `manifest.id`. It is used as both the device session app id and the `__SIM__.getState().apps.<appId>` snapshot key. Put page-only UI scratch fields (such as `_temp`) in `localKeys`.
+2. **Factory registration** — `createDeviceAppStore` registers the store in the app-store registry and syncs it with the device session (`device/stateOnly.ts` when `syncSetState: true`, or a custom `apps/<Name>/device/` module for catalog-backed apps — see [`../state/device-server.md`](../state/device-server.md)). The OS eagerly imports `apps/*/state.ts` and `system/*/state.ts`; a bare Zustand store is not visible to snapshots.
 
 If you want fine-grained control over what gets exposed to `__SIM__.getState()` and what gets reset by `__SIM__.reset()`, use `registerStateAdapter` (see [`../state/model.md`](../state/model.md)).
 

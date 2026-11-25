@@ -19,6 +19,6 @@ FileSystem.listDirectory('/sdcard/Documents');
 await FileSystem.deleteNode('/sdcard/Documents/report.txt');
 ```
 
-The backing store may be persisted or volatile depending on build/test setup. Treat files as simulator state, not browser downloads.
+Files and metadata live in the page's device server session (`device/fs.ts`), seeded from `public/sdcard` with session-scoped uploaded blobs and mirrored synchronously on the page by `os/FileSystemService.ts`. They survive reloads within the same tab and reset cleanly on `__SIM__.reset()`. Treat files as simulator state, not browser downloads.
 
 See the service index for broader context: [README.md](README.md).

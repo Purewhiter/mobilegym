@@ -12,7 +12,7 @@ Source: `bench_env/config.py`. Internal-only fields (`split_task_ids` / `run_dir
 
 | Field | Default | Description |
 |---|---|---|
-| `agent` | — | Agent identifier (`autoglm` / `gelab` / `generic` / `generic_v2` / `human` / `venus` / `gui_owl` / `uitars` / `mai_ui`) |
+| `agent` | — | Agent identifier (`autoglm` / `gelab` / `generic` / `generic_v2` / `human` / `venus` / `gui_owl` / `uitars` / `mai_ui` / `replay`) |
 | `model_name` | — | LLM model name |
 | `model_base_url` | — | LLM API base URL |
 | `model_api_key` | — | LLM API key (optional for local endpoints) |
@@ -33,6 +33,9 @@ Source: `bench_env/config.py`. Internal-only fields (`split_task_ids` / `run_dir
 | `proxy` | — | Browser proxy (e.g. `http://127.0.0.1:7890`) |
 | `coord_space` | `norm_0_1000` | Coordinate space (see §3) |
 | `delay_after_action` | `1.0` | Wait seconds after each action |
+| `settle` | `"fixed"` | Wait strategy after each action (`fixed` / `idle`) |
+| `env_seed` | `None` | Base seed for in-app randomness (`RandomService`); `None` falls back to `sample_seed` |
+| `sim_time` | `None` | Simulated boot time (`"real"` / `"replay"` / timestamp string); `None` defaults to `"replay"` for `--agent replay`, else `"real"` |
 | `physical_size` | `(1080, 2400)` | Device physical resolution |
 
 ### Execution
@@ -681,10 +684,10 @@ python -m bench_env.run --suite wechat --repeat-n 8 --pass-k 1,8 ...
 
 ```bash
 # Single-process parallel
-python -m bench_env.run --suite wechat --parallel 8 --isolation pages ...
+python -m bench_env.run --suite wechat --parallel 8 --isolation pages --env-url http://127.0.0.1:4182 ...
 
-# Multi-process sharding (total 256, 8 shards, 32 envs each)
-python -m bench_env.run --suite wechat --processes 8 --parallel 256 --browsers 16 --isolation contexts ...
+# Multi-process sharding (total 256 = 32 processes × 1 browser × 8 pages; keep N/B <= 8 and use --isolation pages)
+python -m bench_env.run --suite wechat --processes 32 --parallel 256 --browsers 32 --isolation pages --env-url http://127.0.0.1:4182 ...
 ```
 
 ### Split
@@ -740,10 +743,10 @@ runs/
     └── trajectory/
         ├── <task>/                     # repeat_n=1
         │   ├── trajectory.json
-        │   ├── step_001.png
+        │   ├── step_001.jpg            # Simulator screenshots are JPEG; real-device screenshots are PNG
         │   ├── step_001_prompt.json    # Images replaced with placeholders
         │   ├── step_001_response.txt
-        │   └── step_001_annot.png      # Action visualization
+        │   └── step_001_annot.jpg      # Action visualization
         └── <task>_t0/                  # pass@k mode: t{trial}
 ```
 
