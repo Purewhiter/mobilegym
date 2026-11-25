@@ -27,7 +27,7 @@ const OVERFLOW_SCROLL = '/overflow-(y-)?(auto|scroll)/';
 const SCROLLER = 'JSXElement:not([openingElement.name.name="RouteScrollContainer"]):has(> JSXOpeningElement:has(> '
   + `:matches(JSXAttribute[name.name="data-scroll-container"], JSXAttribute[name.name="className"]:has(:matches(Literal[value=${OVERFLOW_SCROLL}], TemplateElement[value.raw=${OVERFLOW_SCROLL}])))))`;
 const SHARED_ROUTE_SCROLLER_BAN = {
-  selector: `:matches(${SCROLLER}) JSXElement[openingElement.name.name=/^(Outlet|Routes)$/]`,
+  selector: `:matches(${SCROLLER}) JSXElement[openingElement.name.name=/^(Outlet|Routes|ActivityRouteHost)$/]`,
   message: 'Wrap routed pages in <RouteScrollContainer> (os/components/RouteScrollContainer.tsx), not a plain scroll div: '
     + 'otherwise each page inherits the previous page\'s scroll position, and how far depends on frame timing.',
 };

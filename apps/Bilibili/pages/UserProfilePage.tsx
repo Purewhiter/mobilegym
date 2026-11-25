@@ -11,6 +11,7 @@ import { useBilibiliStore } from '../state';
 import { BILIBILI_CONFIG } from '../data';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import * as TimeService from '../../../os/TimeService';
+import { CDN_ROOT, resolveCdnUrl } from '../../../os/utils/cdn';
 import { routes } from '../routes';
 const formatTime = (ts: number) => {
     const date = TimeService.fromTimestamp(ts * 1000);
@@ -150,7 +151,12 @@ export const UserProfilePage: React.FC = () => {
 
     const enrichedVideos = profile.videos;
 
-    const banner = author.top_photo?.startsWith('/cdn/') ? author.top_photo : '';
+    const rawBanner = author.top_photo?.trim() || '';
+    const banner = rawBanner.startsWith('/cdn/')
+        ? resolveCdnUrl(rawBanner)
+        : (rawBanner.startsWith(`${CDN_ROOT}/`) || /^https?:\/\//.test(rawBanner))
+            ? rawBanner
+            : '';
 
     return (
         <div className="flex flex-col h-full bg-app-surface relative" data-status-bar-foreground="light" onScroll={handleScroll}>

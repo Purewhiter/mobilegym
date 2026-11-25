@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLocale } from '@/os/locale';
+import { cdn } from '@/os/utils/cdn';
 import { IcNavBackArrow, IcPlay, IcPause, IcAddCircle, IcCheckCircle, IcMoreVertical, IcCheck } from '../res/icons';
 import { useSpotifyStore, selectLikedSongIds } from '../state';
 import { useShallow } from 'zustand/react/shallow';
@@ -17,8 +18,8 @@ const NEW_RELEASES = [
         title: '點亮亮點2026',
         artist: '王錚亮',
         type: '单曲',
-        cover: '/cdn/spotify/images/artists/c3bf8ff998066b75.jpg',
-        coverLarge: '/cdn/spotify/images/tracks/2eaf98d871e232c1.jpg',
+        cover: cdn('spotify/images/artists/c3bf8ff998066b75.jpg'),
+        coverLarge: cdn('spotify/images/tracks/2eaf98d871e232c1.jpg'),
         trackId: 't1' // should map to a real track if possible or mock play
     },
     {
@@ -27,8 +28,8 @@ const NEW_RELEASES = [
         title: '垃圾别烦我',
         artist: '周深',
         type: '单曲',
-        cover: '/cdn/spotify/images/artists/a526975805839c04.jpg',
-        coverLarge: '/cdn/spotify/images/tracks/cd0f56d240376385.jpg',
+        cover: cdn('spotify/images/artists/a526975805839c04.jpg'),
+        coverLarge: cdn('spotify/images/tracks/cd0f56d240376385.jpg'),
         trackId: 't2'
     },
     {
@@ -37,8 +38,8 @@ const NEW_RELEASES = [
         title: '万里晴空',
         artist: '张杰',
         type: '单曲', // Screenshot says single for most
-        cover: '/cdn/spotify/images/artists/e00ceda949dcac14.jpg',
-        coverLarge: '/cdn/spotify/images/tracks/82a469fed484412f.jpg',
+        cover: cdn('spotify/images/artists/e00ceda949dcac14.jpg'),
+        coverLarge: cdn('spotify/images/tracks/82a469fed484412f.jpg'),
         trackId: 't3'
     },
 ];
@@ -104,7 +105,7 @@ const NewItem: React.FC<{ item: typeof NEW_RELEASES[0] }> = ({ item }) => {
                     className="w-32 h-32 rounded-md bg-[#333] object-cover flex-shrink-0"
                     style={{ transition: 'opacity var(--app-duration-medium) var(--app-easing-standard)' }}
                     onError={(e) => {
-                        e.currentTarget.src = '/cdn/spotify/images/artists/c3bf8ff998066b75.jpg';
+                        e.currentTarget.src = cdn('spotify/images/artists/c3bf8ff998066b75.jpg');
                     }}
                 />
                 <div className="flex flex-col pt-1 min-w-0">

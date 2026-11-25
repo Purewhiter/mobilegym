@@ -37,6 +37,18 @@ function normalizeWallpaper(raw: any, fallback: LauncherWallpaper = EMPTY_WALLPA
   return fallback;
 }
 
+function resolveThemePreviewUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/themes/')) {
+    return resolveCdnUrl(trimmed.slice(1));
+  }
+  if (trimmed.startsWith('themes/') || trimmed.startsWith('/cdn/')) {
+    return resolveCdnUrl(trimmed);
+  }
+  return trimmed;
+}
+
 function normalizeWallpaperChoices(raw: any): LauncherWallpaperChoice[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -173,7 +185,7 @@ export function buildDefaultLauncherLayout(appRegistry: AppManifest[]): Launcher
         widgetType: 'wmr',
         widgetId: String(widget.widgetId),
         variant: String(widget.variant),
-        previewUrl: String(widget.previewUrl ?? ''),
+        previewUrl: resolveThemePreviewUrl(String(widget.previewUrl ?? '')),
         ...(xmlBaseUrl ? { xmlBaseUrl } : {}),
       };
     } else {
@@ -292,11 +304,16 @@ export function normalizeLauncherLayout(layout: LauncherLayout, appRegistry: App
 
   const items: Record<string, LauncherItem> = { ...(layout.items ?? {}) };
 
-  // 1) Drop invalid app items (removed from registry)
+  // 1) Drop invalid app items (removed from registry) and normalize WMR theme preview URLs
   for (const [id, item] of Object.entries(items)) {
     if (item.kind === 'app') {
       if (!isValidAppIdFromRegistry(item.appId, appRegistry)) {
         delete items[id];
+      }
+    } else if (item.kind === 'widget' && item.widgetType === 'wmr' && item.previewUrl) {
+      const resolved = resolveThemePreviewUrl(item.previewUrl);
+      if (resolved !== item.previewUrl) {
+        items[id] = { ...item, previewUrl: resolved };
       }
     }
   }

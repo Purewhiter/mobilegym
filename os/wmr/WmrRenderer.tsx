@@ -17,6 +17,15 @@ import {
 import { beginWmrPerf } from './WmrPerf';
 import { getPassiveDataUpdateDelayMs } from './passiveRefresh';
 import { clearAmbientTimeout, setAmbientTimeout } from '../idle';
+import { resolveCdnUrl } from '../utils/cdn';
+
+function resolveWmrPreviewUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/themes/')) return resolveCdnUrl(trimmed.slice(1));
+  if (trimmed.startsWith('themes/') || trimmed.startsWith('/cdn/')) return resolveCdnUrl(trimmed);
+  return trimmed;
+}
 
 interface WmrRendererProps {
   /** URL to the widget's manifest.xml directory, e.g. "/themes/<id>/clock_2x4/" */
@@ -572,6 +581,8 @@ export const WmrRenderer: React.FC<WmrRendererProps> = ({
     );
   }
 
+  const resolvedPreviewUrl = resolveWmrPreviewUrl(previewUrl);
+
   return (
     <div
       ref={containerRef}
@@ -601,9 +612,9 @@ export const WmrRenderer: React.FC<WmrRendererProps> = ({
           <div className="w-full h-full rounded-[16px] border border-white/10 bg-black/30 text-white/70 flex items-center justify-center text-sm">
             Loading...
           </div>
-        ) : previewUrl ? (
+        ) : resolvedPreviewUrl ? (
           <img
-            src={previewUrl}
+            src={resolvedPreviewUrl}
             alt=""
             draggable={false}
             className="w-full h-full rounded-[16px] object-cover select-none pointer-events-none"

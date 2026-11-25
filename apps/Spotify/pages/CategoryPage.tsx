@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLocale } from '@/os/locale';
+import { cdn } from '@/os/utils/cdn';
 import { useParams } from 'react-router-dom';
 import { IcAdd, IcMoreVertical, IcNavBackArrow, IcPlay, IcShare } from '../res/icons';
 import { loadCategories } from '../data/loader';
@@ -39,9 +40,9 @@ export const CategoryPage: React.FC = () => {
       bg: 'bg-[#181818]',
       bannerText: s.category_2025_top_artists,
       items: [
-        { title: s.category_2025_local, sub: `8,194 ${s.category_saves_count}`, img: '/cdn/spotify/images/ui/a54306ca213fae64.jpg' },
-        { title: s.category_2025_hk_artists, sub: `3,801 ${s.category_saves_count}`, img: '/cdn/spotify/images/ui/6775f936e97eff59.jpg' },
-        { title: s.category_2025_hk_songs, sub: `6,034 ${s.category_saves_count}`, img: '/cdn/spotify/images/categories/db0f8223bb3c6ad1.jpg' },
+        { title: s.category_2025_local, sub: `8,194 ${s.category_saves_count}`, img: cdn('spotify/images/ui/a54306ca213fae64.jpg') },
+        { title: s.category_2025_hk_artists, sub: `3,801 ${s.category_saves_count}`, img: cdn('spotify/images/ui/6775f936e97eff59.jpg') },
+        { title: s.category_2025_hk_songs, sub: `6,034 ${s.category_saves_count}`, img: cdn('spotify/images/categories/db0f8223bb3c6ad1.jpg') },
       ],
     },
     sc_upcoming: {
@@ -50,9 +51,9 @@ export const CategoryPage: React.FC = () => {
       bg: 'bg-app-surface',
       subtitle: s.category_upcoming_subtitle,
       items: [
-        { day: 'Feb 6', title: 'Piss In The Wind', artist: 'Joji', sub: `1.0287M ${s.category_pre_save_count}`, img: '/cdn/spotify/images/ui/38297fa8a9b39a96.jpg' },
-        { day: 'Feb 27', title: 'The Mountain', artist: 'Gorillaz', sub: `889K ${s.category_pre_save_count}`, img: '/cdn/spotify/images/categories/e278947d7426ae98.jpg' },
-        { day: 'in 8 days', title: "Don't...", artist: 'A$AP Rocky', sub: '731K', img: '/cdn/spotify/images/ui/6206ad59c3b61a29.jpg' },
+        { day: 'Feb 6', title: 'Piss In The Wind', artist: 'Joji', sub: `1.0287M ${s.category_pre_save_count}`, img: cdn('spotify/images/ui/38297fa8a9b39a96.jpg') },
+        { day: 'Feb 27', title: 'The Mountain', artist: 'Gorillaz', sub: `889K ${s.category_pre_save_count}`, img: cdn('spotify/images/categories/e278947d7426ae98.jpg') },
+        { day: 'in 8 days', title: "Don't...", artist: 'A$AP Rocky', sub: '731K', img: cdn('spotify/images/ui/6206ad59c3b61a29.jpg') },
       ],
     },
   }), [

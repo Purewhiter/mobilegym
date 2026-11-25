@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useLocale } from '@/os/locale';
+import { cdn } from '@/os/utils/cdn';
 import { IcSearch, IcAdd, IcSort, IcGrid, IcHeart, IcPin, IcDownload, IcNavForward, IcCheck, IcNavBackArrow } from '../res/icons';
 import { useSearchParams } from 'react-router-dom';
 import { SPOTIFY_CONFIG } from '../data';
@@ -25,29 +26,29 @@ const SUGGESTED_NAMES = [
 ];
 
 const LOCAL_ARTIST_IMAGES: Record<string, string> = {
-  '许嵩': '/cdn/spotify/images/artists/57c801788d2d543b.jpg',
-  '林俊杰': '/cdn/spotify/images/artists/26611d4691c264ae.jpg',
-  '林俊傑': '/cdn/spotify/images/artists/26611d4691c264ae.jpg',
-  '周杰伦': '/cdn/spotify/images/artists/f4418ae92a1181fc.jpg',
-  '周杰倫': '/cdn/spotify/images/artists/f4418ae92a1181fc.jpg',
-  '孙燕姿': '/cdn/spotify/images/artists/ed819c57e605dc99.jpg',
-  '薛之谦': '/cdn/spotify/images/artists/57c801788d2d543b.jpg',
-  '陈奕迅': '/cdn/spotify/images/artists/a28152b5be62a920.jpg',
-  '张惠妹': '/cdn/spotify/images/artists/dd016a80ebc63ec9.jpg',
-  '莫文蔚': '/cdn/spotify/images/artists/84cf3e2796003af7.jpg',
-  'BTS': '/cdn/spotify/images/artists/44127f0b4e57b6f0.jpg',
-  'NewJeans': '/cdn/spotify/images/artists/774359a9cb22634e.jpg',
-  '周深': '/cdn/spotify/images/artists/a526975805839c04.jpg',
-  '谭维维': '/cdn/spotify/images/artists/ac83965058674aa0.jpg',
-  '陆虎': '/cdn/spotify/images/artists/48a6cbcaa7c7e6f1.jpg',
-  '王铮亮': '/cdn/spotify/images/artists/c3bf8ff998066b75.jpg',
-  '刘宇宁': '/cdn/spotify/images/artists/e00ceda949dcac14.jpg',
-  '李琦': '/cdn/spotify/images/artists/01a8e75493a39fd2.jpg',
-  '杨坤': '/cdn/spotify/images/artists/c29de0d5c7bb667e.jpg',
-  '张杰': '/cdn/spotify/images/artists/5a391509cd9e0741.jpg',
-  'Taylor Swift': '/cdn/spotify/images/artists/fe695fd99b055e71.jpg',
-  '邓紫棋': '/cdn/spotify/images/categories/6eeb258765394021.jpg',
-  '李荣浩': '/cdn/spotify/images/artists/bd916f1ce9cd801d.jpg',
+  '许嵩': cdn('spotify/images/artists/57c801788d2d543b.jpg'),
+  '林俊杰': cdn('spotify/images/artists/26611d4691c264ae.jpg'),
+  '林俊傑': cdn('spotify/images/artists/26611d4691c264ae.jpg'),
+  '周杰伦': cdn('spotify/images/artists/f4418ae92a1181fc.jpg'),
+  '周杰倫': cdn('spotify/images/artists/f4418ae92a1181fc.jpg'),
+  '孙燕姿': cdn('spotify/images/artists/ed819c57e605dc99.jpg'),
+  '薛之谦': cdn('spotify/images/artists/57c801788d2d543b.jpg'),
+  '陈奕迅': cdn('spotify/images/artists/a28152b5be62a920.jpg'),
+  '张惠妹': cdn('spotify/images/artists/dd016a80ebc63ec9.jpg'),
+  '莫文蔚': cdn('spotify/images/artists/84cf3e2796003af7.jpg'),
+  'BTS': cdn('spotify/images/artists/44127f0b4e57b6f0.jpg'),
+  'NewJeans': cdn('spotify/images/artists/774359a9cb22634e.jpg'),
+  '周深': cdn('spotify/images/artists/a526975805839c04.jpg'),
+  '谭维维': cdn('spotify/images/artists/ac83965058674aa0.jpg'),
+  '陆虎': cdn('spotify/images/artists/48a6cbcaa7c7e6f1.jpg'),
+  '王铮亮': cdn('spotify/images/artists/c3bf8ff998066b75.jpg'),
+  '刘宇宁': cdn('spotify/images/artists/e00ceda949dcac14.jpg'),
+  '李琦': cdn('spotify/images/artists/01a8e75493a39fd2.jpg'),
+  '杨坤': cdn('spotify/images/artists/c29de0d5c7bb667e.jpg'),
+  '张杰': cdn('spotify/images/artists/5a391509cd9e0741.jpg'),
+  'Taylor Swift': cdn('spotify/images/artists/fe695fd99b055e71.jpg'),
+  '邓紫棋': cdn('spotify/images/categories/6eeb258765394021.jpg'),
+  '李荣浩': cdn('spotify/images/artists/bd916f1ce9cd801d.jpg'),
 };
 
 const localArtistImage = (name: string) => LOCAL_ARTIST_IMAGES[name.trim()];

@@ -116,20 +116,11 @@ export const EditProfilePage: React.FC = () => {
           {bannerImage ? (
             <img src={bannerImage} alt="" className="w-full h-full object-cover" draggable={false} />
           ) : (
-            <>
-              <img
-                src="/reddit/others/profile_banner_default.png"
-                alt=""
-                className="w-full h-full object-cover opacity-60"
-                draggable={false}
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
-              />
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
-                <div className="text-gray-300 text-[80px] font-black opacity-20 rotate-[-5deg]">
-                  reddit
-                </div>
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
+              <div className="text-gray-300 text-[80px] font-black opacity-20 rotate-[-5deg]">
+                reddit
               </div>
-            </>
+            </div>
           )}
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="px-5 py-2 rounded-full bg-[#0045AC] text-white text-[14px] font-bold shadow-md">

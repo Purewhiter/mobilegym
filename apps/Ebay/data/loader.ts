@@ -11,10 +11,6 @@ import { cdn, resolveCdnUrl } from '../../../os/utils/cdn';
 import type { ProductItem } from '../types';
 import type { EbaySearchParams, EbaySearchResult } from '../utils/search';
 
-// 使用 new URL() + import.meta.url 让 Vite 正确解析资源路径（dev 和 build 均兼容）
-const productsUrl = new URL('./products.json', import.meta.url).href;
-const categoriesUrl = new URL('./categories.json', import.meta.url).href;
-
 // dev: /cdn/ebay/images（vite 中间件 → mobilegym-data/ebay/images）
 // prod: https://cdn.mobilegym.dev/ebay/images（R2/CF）
 const EBAY_CDN = cdn('ebay/images');

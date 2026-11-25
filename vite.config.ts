@@ -6,7 +6,6 @@ import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
-import { scanSdcard } from './device/sdcard';
 
 // Fix for __dirname in ESM
 const __filename = fileURLToPath(import.meta.url);
@@ -107,77 +106,6 @@ function listPublicFilesPlugin() {
         }
       });
     }
-  };
-}
-
-/**
- * Vite plugin for file system scanning with caching
- * Provides /api/sdcard endpoint - scans only when files change
- */
-function fileSystemPlugin() {
-  const SDCARD_DIR = path.resolve(__dirname, 'public/sdcard');
-  
-  // 缓存扫描结果（扫描逻辑与 device server 的文件系统 seed 共用 device/sdcard.ts）
-  let cachedResult: ReturnType<typeof scanSdcard> | null = null;
-  let cacheValid = false;
-
-  function refreshCache() {
-    if (!fs.existsSync(SDCARD_DIR)) {
-      fs.mkdirSync(SDCARD_DIR, { recursive: true });
-    }
-    cachedResult = scanSdcard(SDCARD_DIR);
-    const { files, directories } = cachedResult;
-    cacheValid = true;
-    console.log(`[sdcard] Scanned ${files.length} files, ${directories.length} directories`);
-  }
-  
-  return {
-    name: 'filesystem-api',
-
-    // Build: emit static manifest so FileSystemService can discover files without /api/sdcard
-    generateBundle() {
-      const manifest = scanSdcard(SDCARD_DIR);
-      const { files, directories } = manifest;
-      (this as any).emitFile({
-        type: 'asset',
-        fileName: 'sdcard/manifest.json',
-        source: JSON.stringify(manifest),
-      });
-      console.log(`[sdcard] Emitted manifest.json (${files.length} files, ${directories.length} dirs)`);
-    },
-
-    configureServer(server) {
-      // 初始扫描
-      refreshCache();
-      
-      // 监视文件变化，使缓存失效
-      server.watcher.add(SDCARD_DIR);
-      server.watcher.on('all', (event, filePath) => {
-        if (filePath.startsWith(SDCARD_DIR)) {
-          const basename = path.basename(filePath);
-          // Only skip known OS-generated noise files, not system dot-directories like .data
-          if (basename === '.DS_Store' || basename === 'manifest.json') return;
-          cacheValid = false;
-          console.log(`[sdcard] ${event}: ${path.relative(SDCARD_DIR, filePath)}`);
-        }
-      });
-      
-      // API 端点 - 使用缓存
-      server.middlewares.use('/api/sdcard', (_req, res) => {
-        try {
-          // 只在缓存失效时重新扫描
-          if (!cacheValid) {
-            refreshCache();
-          }
-          
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify(cachedResult));
-        } catch (err: any) {
-          res.statusCode = 500;
-          res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
-        }
-      });
-    },
   };
 }
 
@@ -409,15 +337,51 @@ function serveAppAssetsPlugin() {
   };
 
   const PREFIX = '/@app-assets/';
+  const NON_STATIC_EXTS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.md']);
   let resolvedBase = '/';
+
+  function isStaticAssetFile(fileName: string): boolean {
+    if (fileName.startsWith('.')) return false;
+    return !NON_STATIC_EXTS.has(path.extname(fileName).toLowerCase());
+  }
 
   function walkDir(dir: string, base: string, cb: (filePath: string, relPath: string) => void) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
       const full = path.join(dir, entry.name);
       const rel = base ? `${base}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walkDir(full, rel, cb);
-      else if (entry.isFile()) cb(full, rel);
+      else if (entry.isFile() && isStaticAssetFile(entry.name)) cb(full, rel);
     }
+  }
+
+  function scanAppAssetsRefs(text: string, assetApps: Set<string>, wmrApps: Set<string>) {
+    const re = /\/@app-assets\/([^/'"`\\\s]+)\/(wmr\/)?/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      if (m[2]) wmrApps.add(m[1]);
+      else assetApps.add(m[1]);
+    }
+  }
+
+  function deviceDirUsesAppAssets(deviceDir: string, appName: string): { assets: boolean; wmr: boolean } {
+    const found = { assets: false, wmr: false };
+    if (!fs.existsSync(deviceDir)) return found;
+    const visit = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) visit(full);
+        else if (entry.isFile() && /\.(?:ts|tsx|mts|js|mjs)$/.test(entry.name)) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (text.includes(`/@app-assets/${appName}/wmr/`)) found.wmr = true;
+          if (text.includes('appAssetsBase') || new RegExp(`/@app-assets/${appName}/(?!wmr/)`).test(text)) {
+            found.assets = true;
+          }
+        }
+      }
+    };
+    visit(deviceDir);
+    return found;
   }
 
   function resolveAppStaticFile(appName: string, relPath: string): string | null {
@@ -426,7 +390,9 @@ function serveAppAssetsPlugin() {
       const target = relPath.startsWith('wmr/')
         ? path.join(appRoot, 'wmr', relPath.slice('wmr/'.length))
         : path.join(appRoot, 'assets', relPath);
-      if (target.startsWith(appRoot) && fs.existsSync(target)) return target;
+      if (target.startsWith(appRoot + path.sep) && isStaticAssetFile(path.basename(target)) && fs.existsSync(target)) {
+        return target;
+      }
     }
     return null;
   }
@@ -468,6 +434,34 @@ function serveAppAssetsPlugin() {
 
     // ── Build: 拷贝到 dist ──
     generateBundle(_options: unknown, bundle: Record<string, any>) {
+      // Collect files already handled by Vite `import` / `import.meta.glob` so we don't double-emit them.
+      const bundledFiles = new Set<string>();
+      if (typeof (this as any).getModuleIds === 'function') {
+        for (const rawId of (this as any).getModuleIds() as Iterable<string>) {
+          if (!rawId || rawId.startsWith('\0')) continue;
+          const cleanId = rawId.split('?', 1)[0];
+          if (cleanId) bundledFiles.add(path.resolve(cleanId));
+        }
+      }
+
+      // Detect which apps actually reference `/@app-assets/<AppName>/...` (before base rewrite).
+      const referencedAssetApps = new Set<string>();
+      const referencedWmrApps = new Set<string>();
+      for (const file of Object.values(bundle)) {
+        if (file.type === 'chunk' && typeof file.code === 'string') {
+          scanAppAssetsRefs(file.code, referencedAssetApps, referencedWmrApps);
+        } else if (file.type === 'asset') {
+          if (typeof file.source === 'string') {
+            scanAppAssetsRefs(file.source, referencedAssetApps, referencedWmrApps);
+          }
+          if (Array.isArray(file.originalFileNames)) {
+            for (const orig of file.originalFileNames) {
+              bundledFiles.add(path.resolve(__dirname, orig));
+            }
+          }
+        }
+      }
+
       // 子路径部署（base=/sim/）时，代码里硬编码的 `/@app-assets/` 绝对前缀
       // 取不到（实际在 <base>@app-assets/）。base !== '/' 时把产物里的该前缀
       // 统一改写为带 base 的版本（base='/' 为 no-op，根部署/dev 行为不变）。
@@ -487,9 +481,14 @@ function serveAppAssetsPlugin() {
         if (!fs.existsSync(baseDir)) continue;
         for (const app of fs.readdirSync(baseDir, { withFileTypes: true })) {
           if (!app.isDirectory()) continue;
+          const deviceUsage = deviceDirUsesAppAssets(path.join(baseDir, app.name, 'device'), app.name);
+          const emitAssets = referencedAssetApps.has(app.name) || deviceUsage.assets;
+          const emitWmr = referencedWmrApps.has(app.name) || deviceUsage.wmr;
+
           const assetsDir = path.join(baseDir, app.name, 'assets');
-          if (fs.existsSync(assetsDir)) {
+          if (emitAssets && fs.existsSync(assetsDir)) {
             walkDir(assetsDir, '', (filePath, relPath) => {
+              if (bundledFiles.has(path.resolve(filePath))) return;
               (this as any).emitFile({
                 type: 'asset',
                 fileName: `@app-assets/${app.name}/${relPath}`,
@@ -499,8 +498,9 @@ function serveAppAssetsPlugin() {
           }
 
           const wmrDir = path.join(baseDir, app.name, 'wmr');
-          if (fs.existsSync(wmrDir)) {
+          if (emitWmr && fs.existsSync(wmrDir)) {
             walkDir(wmrDir, '', (filePath, relPath) => {
+              if (bundledFiles.has(path.resolve(filePath))) return;
               (this as any).emitFile({
                 type: 'asset',
                 fileName: `@app-assets/${app.name}/wmr/${relPath}`,
@@ -630,8 +630,8 @@ function deviceServerPlugin(mode: string) {
 /**
  * 把 apps/Map/sw/ 暴露到根路径：
  *   /map-sw.js                → apps/Map/sw/map-sw.js
- *   /map-cache/<file>         → apps/Map/sw/<file>（legacy dev fallback）
- *   /map-vector-cache/<file>  → apps/Map/sw/vector/<file>（legacy dev fallback）
+ *   /map-cache/<file>         → apps/Map/sw/<file> 或 mobilegym-data/map/cache/<file>（legacy dev fallback）
+ *   /map-vector-cache/<file>  → apps/Map/sw/vector/<file> 或 mobilegym-data/map/vector/<file>
  * Service Worker 注册要求 SW 文件能拿到根 scope，所以这两个路径必须在站点根。
  * 大型地图缓存走 /cdn/map/...（mobilegym-data 或生产 CDN），不要打进 App 源码/构建产物。
  *
@@ -639,6 +639,7 @@ function deviceServerPlugin(mode: string) {
  */
 function mapServiceWorkerPlugin() {
   const SW_ROOT = path.resolve(__dirname, 'apps/Map/sw');
+  const CDN_MAP_ROOT = path.resolve(__dirname, 'mobilegym-data/map');
   const MIME: Record<string, string> = {
     '.js': 'application/javascript',
     '.json': 'application/json',
@@ -668,22 +669,26 @@ function mapServiceWorkerPlugin() {
     next();
   };
 
-  const makeCacheMiddleware = (prefix: string, root: string) => (req: any, res: any, next: any) => {
+  const makeCacheMiddleware = (prefix: string, roots: string[]) => (req: any, res: any, next: any) => {
     const url = req.url || '/';
-    const rel = decodeURIComponent(url.split('?')[0]).replace(new RegExp(`^${prefix}`), '');
+    const rel = decodeURIComponent(url.split('?')[0]).replace(new RegExp(`^${prefix}`), '').replace(/^\/+/, '');
     if (!rel || rel.includes('..')) return next();
-    const filePath = path.join(root, rel);
-    if (!filePath.startsWith(root) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-      // 显式 404，避免落到 Vite 的 SPA fallback 把 index.html 当成缓存文件返回
-      res.statusCode = 404;
-      res.setHeader('Content-Type', 'text/plain');
-      res.end('not found');
-      return;
+    for (const root of roots) {
+      const filePath = path.join(root, rel);
+      if (filePath.startsWith(root + path.sep) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        return sendFile(res, filePath);
+      }
     }
-    sendFile(res, filePath);
+    // 显式 404，避免落到 Vite 的 SPA fallback 把 index.html 当成缓存文件返回
+    res.statusCode = 404;
+    res.setHeader('Content-Type', 'text/plain');
+    res.end('not found');
   };
-  const rasterCacheMiddleware = makeCacheMiddleware('/map-cache/', SW_ROOT);
-  const vectorCacheMiddleware = makeCacheMiddleware('/map-vector-cache/', path.join(SW_ROOT, 'vector'));
+  const rasterCacheMiddleware = makeCacheMiddleware('/map-cache/', [SW_ROOT, path.join(CDN_MAP_ROOT, 'cache')]);
+  const vectorCacheMiddleware = makeCacheMiddleware('/map-vector-cache/', [
+    path.join(SW_ROOT, 'vector'),
+    path.join(CDN_MAP_ROOT, 'vector'),
+  ]);
 
   return {
     name: 'map-service-worker',
@@ -1443,7 +1448,6 @@ export default defineConfig(({ mode }) => {
       deviceServerPlugin(mode),
       mapServiceWorkerPlugin(),
       listPublicFilesPlugin(),
-      fileSystemPlugin(),
       runsExplorerPlugin(),
       apiGatewayPlugin(mode),
     ],
@@ -1452,14 +1456,6 @@ export default defineConfig(({ mode }) => {
         '@': path.resolve(__dirname, '.'),
       },
       dedupe: ['react', 'react-dom', 'lucide-react'],
-    },
-    // @sqlite.org/sqlite-wasm 在内部用 `new URL("sqlite3.wasm", import.meta.url)`
-    // 定位它的 WASM 二进制。Vite 的 dep optimizer 会把包重打包到 .vite/deps/，
-    // 但不会顺带把 sqlite3.wasm 复制过去；导致运行时 import.meta.url 指向 .vite/deps
-    // 时 fetch sqlite3.wasm 拿到 SPA fallback 的 HTML。`exclude` 阻止预打包，
-    // import.meta.url 就回到 node_modules/.../dist/，wasm 能正确就近加载。
-    optimizeDeps: {
-      exclude: ['@sqlite.org/sqlite-wasm'],
     },
   };
 });

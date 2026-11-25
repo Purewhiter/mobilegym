@@ -1,5 +1,6 @@
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { cdn } from '@/os/utils/cdn';
 import { useSpotifyGestures } from '../hooks/useSpotifyGestures';
 import { useSpotifyStrings } from '../hooks/useSpotifyStrings';
 import { routes } from '../routes';
@@ -46,7 +47,7 @@ export const SignupCompletePage: React.FC = () => {
               alt={artist.name}
               className="w-full h-full object-cover"
               onError={(e) => {
-                (e.target as HTMLImageElement).src = '/cdn/spotify/images/categories/1e18c2ee7a0fb340.jpg';
+                (e.target as HTMLImageElement).src = cdn('spotify/images/categories/1e18c2ee7a0fb340.jpg');
               }}
             />
           </div>
