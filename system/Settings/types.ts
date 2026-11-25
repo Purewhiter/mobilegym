@@ -52,7 +52,7 @@ export interface SettingsMainSection {
   items: SettingsMainItem[];
 }
 
-// Settings dynamic state (stored in localStorage via SettingsContext)
+// Settings dynamic state (stored in DeviceServer session via useSettingsStore)
 
 export type SettingsValue = string | number | boolean | null;
 

@@ -1,9 +1,9 @@
 import { useTencentMeetingStrings } from '../hooks/useTencentMeetingStrings';
-import React, { useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { IcNavBack, IcMore, IcClock, IcExpand, IcNavForward, IcCopy, IcDownload } from '../res/icons';
 import { useMeetingGestures } from '../hooks/useMeetingGestures';
 import { useMeetingStore } from '../state';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import * as TimeService from '../../../os/TimeService';
 import { MeetingRecord } from '../data';
 import {
@@ -70,7 +70,8 @@ export const HistoryMeetingDetailPage: React.FC = () => {
     const user = useMeetingStore(s => s.user);
     const ongoingMeetings = useMeetingStore(s => s.ongoingMeetings);
     const { meetingId } = useParams<{ meetingId: string }>();
-    const [showParticipations, setShowParticipations] = useState(false);
+    const [searchParams] = useSearchParams();
+    const showParticipations = searchParams.get('dialog') === 'participations';
     const s = useTencentMeetingStrings();
 
     // 查找对应的会议记录
@@ -208,7 +209,9 @@ export const HistoryMeetingDetailPage: React.FC = () => {
                     {/* 参会时长 - 只有多于1条记录才能点击展开 */}
                     <div 
                         className={`flex-1 flex flex-col items-center ${participations.length > 1 ? 'cursor-pointer active:opacity-70' : ''}`}
-                        onClick={() => participations.length > 1 && setShowParticipations(true)}
+                        {...(participations.length > 1 && meetingId
+                            ? bindNav(routes.historyDetail, { params: { meetingId }, search: { dialog: 'participations' } })
+                            : {})}
                     >
                         <IcClock size={24} className="text-gray-400 mb-2" />
                         <div className="flex items-center gap-1 mb-1">
@@ -249,15 +252,10 @@ export const HistoryMeetingDetailPage: React.FC = () => {
             </div>
 
             {/* 参会记录弹窗 */}
-            {showParticipations && (
-                <div 
-                    className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center"
-                    onClick={() => setShowParticipations(false)}
-                >
-                    <div 
-                        className="bg-app-surface rounded-xl w-[85%] max-w-sm overflow-hidden"
-                        onClick={e => e.stopPropagation()}
-                    >
+            {showParticipations && participations.length > 1 && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center">
+                    <div className="absolute inset-0 bg-black/40" {...bindBack()} />
+                    <div className="relative bg-app-surface rounded-xl w-[85%] max-w-sm overflow-hidden">
                         {/* 表头 */}
                         <div className="flex items-center px-6 py-4 border-b border-gray-100">
                             <span className="flex-1 text-[15px] text-gray-600">{s.history_detail_join_column}</span>
@@ -278,7 +276,7 @@ export const HistoryMeetingDetailPage: React.FC = () => {
                         <div className="border-t border-gray-100">
                             <button
                                 className="w-full py-4 text-blue-600 text-[16px] font-medium active:bg-gray-50"
-                                onClick={() => setShowParticipations(false)}
+                                {...bindBack<HTMLButtonElement>()}
                             >
                                 {s.history_detail_dismiss}
                             </button>

@@ -1,7 +1,7 @@
 /**
  * Async Image Component
  * 
- * Handles IndexedDB files and async loading
+ * Handles simulated FileSystem files and async loading
  */
 import React, { useState, useEffect } from 'react';
 import { IcImage } from '../res/icons';

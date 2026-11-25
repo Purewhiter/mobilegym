@@ -1,4 +1,5 @@
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useCallback, useContext } from 'react';
+import { UNSAFE_NavigationContext } from 'react-router-dom';
 import { IcNavBack, IcSearch, IcSmile, IcNavForward } from '../../res/icons';
 import { useWechatStore } from '../../state';
 import { useShallow } from 'zustand/react/shallow';
@@ -458,6 +459,7 @@ const ConfirmSheet: React.FC<{
 // ----- Top-level page -----
 export const ShareForwardPage: React.FC = () => {
   const { activityId } = useActivityContext();
+  const { navigator } = useContext(UNSAFE_NavigationContext);
   const nav = useNav(); const back = nav.back;
   const sendImages = useWechatStore(s => s.sendImages);
   const sendMessage = useWechatStore(s => s.sendMessage);
@@ -504,9 +506,10 @@ export const ShareForwardPage: React.FC = () => {
   // - create 视图：先回到 main 视图
   // - 否则：cancelAndClose() 回到 wechat 主页（singleTask 启动后历史为 ['/', '/share/forward']）
   useEffect(() => {
-    return BackDispatcher.register('wechat.share.forward', () => {
+    return BackDispatcher.register(`wechat.share.forward.${activityId}`, () => {
       const latestState = window.__OS__?.getState?.();
-      const activeTask = latestState?.activeTaskId
+      if (!latestState || latestState.isLauncherVisible || latestState.isRecentsVisible) return false;
+      const activeTask = latestState.activeTaskId
         ? latestState.tasks.find(task => task.taskId === latestState.activeTaskId)
         : null;
       const topActivityId = activeTask?.stack[activeTask.stack.length - 1]?.activityId;
@@ -514,10 +517,12 @@ export const ShareForwardPage: React.FC = () => {
       if (sending) return true;
       if (confirmTargets) { closeConfirm(); return true; }
       if (view === 'create') { setView('main'); setCreateSelectedIds(new Set()); return true; }
+      const currentIndex = (navigator as { index?: number }).index ?? 0;
+      if (currentIndex <= 0) return false;
       cancelAndClose();
       return true;
     }, 150);
-  }, [activityId, view, confirmTargets, sending, cancelAndClose, closeConfirm]);
+  }, [activityId, navigator, view, confirmTargets, sending, cancelAndClose, closeConfirm]);
 
   const visibleContacts = useMemo(
     () => contacts.filter(c => !c.isBlacklisted && c.wxid !== currentUserWxid),

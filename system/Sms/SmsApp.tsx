@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect } from 'react';
+import React, { useCallback, useContext, useEffect, useRef } from 'react';
 import { dimensToCssVars, themeToCssVars } from '../../os/utils/themeToCssVars';
 import { applySkinToThemeColors } from '../../os/SkinService';
 import { useDarkMode } from '../../os/hooks/useDarkMode';
@@ -18,6 +18,7 @@ import { ActivityRouteHost } from '../../os/components/ActivityRouteHost';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
 import { AppNavigatorRegistry } from '../../os/AppNavigatorRegistry';
 import { useActivityContext } from '../../os/ActivityContext';
+import { TaskManager } from '../../os/TaskManager';
 import { ConversationListPage } from './components/ConversationListPage';
 import { NewMessagePage } from './components/NewMessagePage';
 import { ConversationDetailPage } from './components/ConversationDetailPage';
@@ -34,7 +35,7 @@ const SmsNavigationHandler: React.FC = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const { navigator } = useContext(UNSAFE_NavigationContext);
-    const { activityId } = useActivityContext();
+    const { taskId, activityId } = useActivityContext();
     const nav = useNav(); const back = nav.back;
     const mem = navigator as { index?: number; entries?: unknown[] };
 
@@ -46,19 +47,32 @@ const SmsNavigationHandler: React.FC = () => {
         return true;
     }, [back, location.pathname, location.search, mem]);
 
-    // Activity-level navigator 注册：用于 OS 在 foreign-task push 时（如 12306 调用 ACTION_VIEW + scheme=sms
-    // 把 SMS Activity 推到 12306 task 上）通过 navigateToActivity 把内部路由切到 /new 等目标 route。
-    // 不注册的话，OS 的 waitForNavigator 会等到 5 秒超时再放弃。
-    // 默认 replace=true 兼容 OS 内部"重置到根"的旧调用，但尊重显式 { replace: false } 让 singleTask 等场景能 push。
+    const backRef = useRef(handleBackPress);
+    backRef.current = handleBackPress;
+
+    // Activity-level navigator registration for the task's root activity (foreign-task and stacked
+    // activities are registered by useAppNavigationHandler). Keeps OS returnToLauncherTask/goHomeFallback
+    // able to reset the root router to '/'.
     useEffect(() => {
-        const navFn = (path: string, opts?: { replace?: boolean }) => {
-            navigate(path, { replace: opts?.replace ?? true });
+        if (!activityId) return;
+        const state = TaskManager.getState();
+        const task = taskId ? state.tasks.find(t => t.taskId === taskId) : null;
+        const isInForeignTask = task != null && task.rootAppId !== 'sms';
+        const isTaskRoot = task == null || task.stack[0]?.activityId === activityId;
+        if (isInForeignTask || !isTaskRoot) return;
+
+        const activityNav = {
+            navigate: (path: string, opts?: { replace?: boolean }) => {
+                const normalized = path.startsWith('/') ? path : `/${path}`;
+                navigate(normalized, { replace: opts?.replace ?? true });
+            },
+            back: () => backRef.current(),
         };
-        AppNavigatorRegistry.registerActivity(activityId, { navigate: navFn, back: handleBackPress }, 'sms');
+        AppNavigatorRegistry.registerActivity(activityId, activityNav, 'sms');
         return () => {
-            AppNavigatorRegistry.unregisterActivity(activityId);
+            AppNavigatorRegistry.unregisterActivity(activityId, activityNav);
         };
-    }, [activityId, handleBackPress, navigate]);
+    }, [activityId, navigate, taskId]);
 
     useAppNavigationHandler('sms', {
         onBack: handleBackPress,

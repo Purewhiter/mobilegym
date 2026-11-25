@@ -1,23 +1,20 @@
 /**
  * File System Configuration
  * 
- * Defines the preset directory structure and files for the simulated Android file system.
- * Files in presetFiles should have corresponding resources in /public/media/
+ * Defines the preset directory structure for the simulated Android file system.
+ * Preset files under /sdcard are seeded by the DeviceServer file module (`device/fs.ts`).
  */
 import { FileSystemConfig } from '../types';
 
 export const FILE_SYSTEM_CONFIG: FileSystemConfig = {
-  // 基础目录结构 - 系统会自动根据 manifest 中的文件创建其他目录
+  // 基础目录结构 - 系统会自动根据设备会话中的文件创建其他目录
   presetStructure: [
     { path: '/sdcard', displayName: '内部存储' },
   ],
   
-  // 预置文件列表（仅作为 manifest.json 不存在时的回退）
-  // 实际文件应放入 public/media/ 目录，系统会自动发现
-  // 详见 public/media/README.md
+  // 预置文件列表（当前留空：实际预置文件由 DeviceServer 从 public/sdcard/ 自动导入）
   presetFiles: [
-    // 此处留空，文件会从 manifest.json 自动加载
-    // 如果需要使用在线占位图，可以取消下面的注释：
+    // 如需使用在线占位图，可在此添加回退条目：
     /*
     {
       path: '/sdcard/DCIM/Camera/sample.jpg',

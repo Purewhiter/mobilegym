@@ -183,7 +183,7 @@ export const selectEffectiveFollowedSet = memoSelector(
 export const selectTrends = () => trends;
 
 // ---- State adapter for bench_env ----
-// 剥离 ephemeral 字段, 让 bench 看到的 state 等同于 partialize 持久化 schema。
+// 剥离 ephemeral 字段, 让 bench 看到的 state 等同于 DeviceServer 持久化 schema。
 registerStateAdapter('x', (raw: any) => {
   const {
     currentSearchQuery: _currentSearchQuery,

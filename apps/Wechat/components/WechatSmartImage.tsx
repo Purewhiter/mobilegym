@@ -3,7 +3,7 @@ import { AsyncFsImage } from '../../../os/components/AsyncFsImage';
 
 /**
  * 微信内统一图片渲染：
- * - /sdcard/*：走系统文件系统（支持 IndexedDB 文件 -> Blob URL）
+ * - /sdcard/*：走系统文件系统（通过 FileSystemService 解析为文件 URL）
  * - 其他：按普通 <img> 处理（如 base64 dataUrl / 站内静态资源）
  */
 export const WechatSmartImage: React.FC<{

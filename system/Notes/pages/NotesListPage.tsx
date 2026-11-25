@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { IcNavBack, IcCheck, IcFile, IcFolder, IcPhone, IcSearch, IcSettings } from '../res/icons';
 import { SIMULATOR_CONFIG } from '@/os/data';
 const { statusBarHeight, bottomGestureHeight } = SIMULATOR_CONFIG.framework;
@@ -14,7 +15,6 @@ import {
   IcNoteLock,
   IcFab,
 } from '../res/icons';
-import { ActionSheet } from '../components/ActionSheet';
 import { Toast } from '@/os/components/Toast';
 import { colors } from '../res/colors';
 import { dimens } from '../res/dimens';
@@ -83,6 +83,50 @@ const NoteCard: React.FC<{
         selected ? 'outline outline-2' : '',
       ].join(' ')}
       style={selected ? { outlineColor: colors.theme_main } : undefined}
+      {...(selectionMode
+        ? {}
+        : {
+            'data-trigger': 'nav.home',
+            'data-trigger-type': 'longPress',
+            'data-trigger-params': JSON.stringify({ mode: 'select' }),
+          })}
+      onClickCapture={(e) => {
+        if (didLongPressRef.current) {
+          didLongPressRef.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onPointerDown={(e) => {
+        if (selectionMode) return;
+        // Only primary mouse button triggers long press
+        // (Touch/pen have button=0 typically)
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        didLongPressRef.current = false;
+        startPosRef.current = { x: e.clientX, y: e.clientY };
+        clearLongPress();
+        longPressTimerRef.current = window.setTimeout(() => {
+          didLongPressRef.current = true;
+          onLongPress();
+        }, NOTE_LONG_PRESS_MS);
+      }}
+      onPointerMove={(e) => {
+        if (!startPosRef.current || !longPressTimerRef.current) return;
+        const dx = e.clientX - startPosRef.current.x;
+        const dy = e.clientY - startPosRef.current.y;
+        if (Math.hypot(dx, dy) > NOTE_LONG_PRESS_MOVE_CANCEL_PX) {
+          clearLongPress();
+        }
+      }}
+      onPointerUp={() => {
+        startPosRef.current = null;
+        clearLongPress();
+      }}
+      onPointerCancel={() => {
+        startPosRef.current = null;
+        clearLongPress();
+      }}
     >
       {selectionMode ? (
         <div className="absolute right-2 top-2 z-10">
@@ -110,12 +154,6 @@ const NoteCard: React.FC<{
       <button
         {...(selectionMode ? {} : openBind)}
         onClick={(e) => {
-          if (didLongPressRef.current) {
-            didLongPressRef.current = false;
-            e.preventDefault();
-            e.stopPropagation();
-            return;
-          }
           if (selectionMode) onToggleSelected();
           else openBind.onClick?.(e);
         }}
@@ -123,36 +161,6 @@ const NoteCard: React.FC<{
         onContextMenu={(e) => {
           // Allow OS/browser context menu elsewhere; this is only for right-click usage.
           e.preventDefault();
-        }}
-        onPointerDown={(e) => {
-          if (selectionMode) return;
-          // Only primary mouse button triggers long press
-          // (Touch/pen have button=0 typically)
-          if (e.pointerType === 'mouse' && e.button !== 0) return;
-
-          didLongPressRef.current = false;
-          startPosRef.current = { x: e.clientX, y: e.clientY };
-          clearLongPress();
-          longPressTimerRef.current = window.setTimeout(() => {
-            didLongPressRef.current = true;
-            onLongPress();
-          }, NOTE_LONG_PRESS_MS);
-        }}
-        onPointerMove={(e) => {
-          if (!startPosRef.current || !longPressTimerRef.current) return;
-          const dx = e.clientX - startPosRef.current.x;
-          const dy = e.clientY - startPosRef.current.y;
-          if (Math.hypot(dx, dy) > NOTE_LONG_PRESS_MOVE_CANCEL_PX) {
-            clearLongPress();
-          }
-        }}
-        onPointerUp={() => {
-          startPosRef.current = null;
-          clearLongPress();
-        }}
-        onPointerCancel={() => {
-          startPosRef.current = null;
-          clearLongPress();
         }}
       >
         <div className="flex items-start justify-between gap-3">
@@ -184,7 +192,8 @@ const NoteCard: React.FC<{
 };
 
 export const NotesListPage: React.FC = () => {
-  const { bindNav } = useNotesGestures();
+  const { bindNav, bindBack, bindTap, nav, back } = useNotesGestures();
+  const [searchParams] = useSearchParams();
   const notes = useNotesStore(selectVisibleNotes);
   const { folders, selectedFolderId, setSelectedFolderId, settings, updateNote, deleteNote, hideNote } =
     useNotesStore(
@@ -200,11 +209,11 @@ export const NotesListPage: React.FC = () => {
     );
   const s = useAppStrings(strings, stringsEn);
   const [query, setQuery] = useState('');
-  const [activeNote, setActiveNote] = useState<Note | null>(null);
-  const [moveNote, setMoveNote] = useState<Note | null>(null);
-  const [selectionMode, setSelectionMode] = useState(false);
+  // Selection mode (?mode=select) and batch move sheet (&sheet=batchMove) live in the URL
+  // so system Back closes the sheet first and then leaves selection mode.
+  const selectionMode = searchParams.get('mode') === 'select';
+  const showBatchMove = selectionMode && searchParams.get('sheet') === 'batchMove';
   const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string>>(() => new Set());
-  const [batchMoveIds, setBatchMoveIds] = useState<string[] | null>(null);
   const [toast, setToast] = useState({ message: '', visible: false });
 
   const filtered = useMemo(() => {
@@ -235,29 +244,22 @@ export const NotesListPage: React.FC = () => {
   const allFilteredSelected = filtered.length > 0 && filtered.every(n => selectedNoteIds.has(n.id));
 
   useEffect(() => {
-    if (selectionMode && selectedNoteIds.size === 0) setSelectionMode(false);
-  }, [selectionMode, selectedNoteIds]);
-
-  const cancelSelection = () => {
-    setSelectionMode(false);
-    setSelectedNoteIds(new Set());
-    setBatchMoveIds(null);
-  };
+    if (!selectionMode) setSelectedNoteIds(new Set());
+  }, [selectionMode]);
 
   const startSelection = (noteId: string) => {
-    setSelectionMode(true);
     setSelectedNoteIds(new Set([noteId]));
-    setActiveNote(null);
-    setMoveNote(null);
+    nav.push(routes.home, {}, { search: { mode: 'select' } });
   };
 
   const toggleSelected = (noteId: string) => {
-    setSelectedNoteIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(noteId)) next.delete(noteId);
-      else next.add(noteId);
-      return next;
-    });
+    const next = new Set(selectedNoteIds);
+    if (next.has(noteId)) next.delete(noteId);
+    else next.add(noteId);
+    setSelectedNoteIds(next);
+    if (selectionMode && next.size === 0) {
+      back();
+    }
   };
 
   const showToast = (message: string) => {
@@ -270,21 +272,21 @@ export const NotesListPage: React.FC = () => {
     const nextPinned = !allPinned;
     selectedNotes.forEach((n) => updateNote(n.id, { pinned: nextPinned }));
     showToast(nextPinned ? s.toast_pinned : s.toast_unpinned);
-    cancelSelection();
+    back();
   };
 
   const handleBatchHide = () => {
     if (!selectedNotes.length) return;
     selectedNotes.forEach((n) => hideNote(n.id));
     showToast(s.toast_set_private);
-    cancelSelection();
+    back();
   };
 
   const handleBatchDelete = () => {
     if (!selectedNotes.length) return;
     selectedNotes.forEach((n) => deleteNote(n.id));
     showToast(s.toast_moved_to_trash);
-    cancelSelection();
+    back();
   };
 
   const topPad = statusBarHeight + 18;
@@ -303,7 +305,7 @@ export const NotesListPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <button
                 className="w-10 h-10 -ml-2 flex items-center justify-center active:opacity-70"
-                onClick={cancelSelection}
+                {...bindBack<HTMLButtonElement>()}
                 aria-label={s.action_cancel}
               >
                 <IcNavBack size={24} className="text-black" />
@@ -313,9 +315,10 @@ export const NotesListPage: React.FC = () => {
                 className="h-10 px-2 -mr-2 text-[14px] font-medium active:opacity-70"
                 style={{ color: colors.theme_main }}
                 onClick={() => {
-                  if (allFilteredSelected) setSelectedNoteIds(new Set());
-                  else {
-                    setSelectionMode(true);
+                  if (allFilteredSelected) {
+                    setSelectedNoteIds(new Set());
+                    back();
+                  } else {
                     setSelectedNoteIds(new Set(filtered.map(n => n.id)));
                   }
                 }}
@@ -446,7 +449,7 @@ export const NotesListPage: React.FC = () => {
             </button>
             <button
               disabled={!selectedCount}
-              onClick={() => setBatchMoveIds(Array.from(selectedNoteIds))}
+              {...(selectedCount ? bindNav(routes.home, { search: { sheet: 'batchMove' }, keep: ['mode'] }) : {})}
               className="flex-1 h-full flex flex-col items-center justify-center gap-1 text-[12px] font-medium disabled:opacity-35 active:opacity-70"
               style={{ color: colors.text_secondary_strong }}
             >
@@ -474,104 +477,12 @@ export const NotesListPage: React.FC = () => {
         <BottomTabBar active="notes" />
       )}
 
-      {!selectionMode ? (
-        <ActionSheet
-          visible={!!activeNote}
-          title={s.notes}
-          cancelLabel={s.action_cancel}
-          items={
-            activeNote
-              ? [
-                  {
-                    key: 'pin',
-                    label: activeNote.pinned ? s.action_unpin : s.action_pin,
-                    onClick: () => {
-                      updateNote(activeNote.id, { pinned: !activeNote.pinned });
-                      setActiveNote(null);
-                      showToast(activeNote.pinned ? s.toast_unpinned : s.toast_pinned);
-                    },
-                  },
-                  {
-                    key: 'move',
-                    label: s.action_move_to,
-                    onClick: () => {
-                      setMoveNote(activeNote);
-                      setActiveNote(null);
-                    },
-                  },
-                  {
-                    key: 'hide',
-                    label: s.action_set_private,
-                    onClick: () => {
-                      hideNote(activeNote.id);
-                      setActiveNote(null);
-                      showToast(s.toast_set_private);
-                    },
-                  },
-                  {
-                    key: 'delete',
-                    label: s.action_delete,
-                    danger: true,
-                    onClick: () => {
-                      deleteNote(activeNote.id);
-                      setActiveNote(null);
-                      showToast(s.toast_moved_to_trash);
-                    },
-                  },
-                ]
-              : []
-          }
-          onClose={() => setActiveNote(null)}
-        />
-      ) : null}
-
-      {/* Move to folder sheet */}
-      {!selectionMode && moveNote ? (
-        <div className="fixed inset-0 z-[80]">
-          <button
-            className="absolute inset-0 bg-black/35"
-            onClick={() => setMoveNote(null)}
-            aria-label={s.action_close}
-          />
-          <div className="absolute left-0 right-0 bottom-0 bg-app-surface rounded-t-[24px] overflow-hidden">
-            <div className="px-5 py-4 text-[14px] font-medium text-black">{s.action_move_to}</div>
-            <div className="px-3 pb-3">
-              {folders
-                .filter(f => f.id !== 'all')
-                .map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => {
-                      updateNote(moveNote.id, { folderId: f.id });
-                      setMoveNote(null);
-                      setToast({ message: s.toast_moved_to_prefix + getFolderDisplayName(f, s) + s.toast_moved_to_suffix, visible: true });
-                      window.setTimeout(() => setToast({ message: '', visible: false }), 1200);
-                    }}
-                    className="w-full flex items-center justify-between px-3 h-12 rounded-[14px] active:bg-black/5"
-                  >
-                    <div className="text-[15px] text-black">{getFolderDisplayName(f, s)}</div>
-                    <div className="w-5 h-5" />
-                  </button>
-                ))}
-              <div className="h-2" />
-              <button
-                className="w-full h-12 rounded-[14px] bg-[#f3f3f3] text-[15px] active:opacity-80"
-                style={{ color: colors.text_secondary_strong }}
-                onClick={() => setMoveNote(null)}
-              >
-                {s.action_cancel}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {/* Batch move sheet */}
-      {batchMoveIds ? (
+      {showBatchMove ? (
         <div className="fixed inset-0 z-[80]">
           <button
             className="absolute inset-0 bg-black/35"
-            onClick={() => setBatchMoveIds(null)}
+            {...bindBack<HTMLButtonElement>()}
             aria-label={s.action_close}
           />
           <div className="absolute left-0 right-0 bottom-0 bg-app-surface rounded-t-[24px] overflow-hidden">
@@ -582,12 +493,17 @@ export const NotesListPage: React.FC = () => {
                 .map((f) => (
                   <button
                     key={f.id}
-                    onClick={() => {
-                      batchMoveIds.forEach((id) => updateNote(id, { folderId: f.id }));
-                      setBatchMoveIds(null);
-                      showToast(s.toast_moved_to_prefix + getFolderDisplayName(f, s) + s.toast_moved_to_suffix);
-                      cancelSelection();
-                    }}
+                    {...bindTap<HTMLButtonElement>(
+                      { kind: 'action', id: 'notes.list.batchMove.select' },
+                      {
+                        params: { folderId: f.id },
+                        onTrigger: () => {
+                          Array.from(selectedNoteIds).forEach((id) => updateNote(id, { folderId: f.id }));
+                          showToast(s.toast_moved_to_prefix + getFolderDisplayName(f, s) + s.toast_moved_to_suffix);
+                          back(2);
+                        },
+                      },
+                    )}
                     className="w-full flex items-center justify-between px-3 h-12 rounded-[14px] active:bg-black/5"
                   >
                     <div className="text-[15px] text-black">{getFolderDisplayName(f, s)}</div>
@@ -598,7 +514,7 @@ export const NotesListPage: React.FC = () => {
               <button
                 className="w-full h-12 rounded-[14px] bg-[#f3f3f3] text-[15px] active:opacity-80"
                 style={{ color: colors.text_secondary_strong }}
-                onClick={() => setBatchMoveIds(null)}
+                {...bindBack<HTMLButtonElement>()}
               >
                 {s.action_cancel}
               </button>

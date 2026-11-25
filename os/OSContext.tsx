@@ -13,7 +13,7 @@ import { buildOsApi } from './osApi';
 import { buildSimApi } from './sim/simApi';
 import { cancelIntentChooser, chooseIntentActivity, closeApp, closeTask, finishActivity, goHome, launchApp, launchTaskById, setBrightness, setVolume, showRecents } from './osActions';
 
-/** 预加载所有 App 的 state.ts（eager: 打进主 bundle，页面加载即执行 createAppStore 副作用） */
+/** 预加载所有 App 的 state.ts（eager: 打进主 bundle，页面加载即执行 store 注册副作用） */
 const _eagerAppStateModules = import.meta.glob<unknown>(
   ['../apps/*/state.ts', '../system/*/state.ts'],
   { eager: true },

@@ -89,7 +89,6 @@ export const ExplorePage: React.FC = () => {
   const clearPendingPlaceSelection = useMapStore((s) => s.clearPendingPlaceSelection);
 
   const [mapInstance, setMapInstance] = useState<google.maps.Map | null>(null);
-  const [initialCenter, setInitialCenter] = useState<{ lat: number; lng: number } | null>(null);
   const [viewState, setViewState] = useState<{ center: google.maps.LatLngLiteral; zoom: number } | null>(null);
 
   const [selectedPlace, _setSelectedPlace] = useState<google.maps.places.PlaceResult | null>(null);
@@ -235,32 +234,17 @@ export const ExplorePage: React.FC = () => {
     setActivePoi(isSelectedPlaceLoading ? null : toPoiSnapshot(selectedPlace, distanceString));
   }, [selectedPlace, distanceString, setActivePoi, isSelectedPlaceLoading]);
 
-  // Restore map center if refreshing
-  useEffect(() => {
-    const saved = sessionStorage.getItem('restoreMapCenter');
-    if (saved) {
-        try {
-            const parsed = JSON.parse(saved);
-            if (parsed.lat && parsed.lng) {
-                setInitialCenter(parsed);
-                setViewState({ center: parsed, zoom: 17 });
-            }
-        } catch (e) {}
-        sessionStorage.removeItem('restoreMapCenter');
-    }
-  }, []);
-
   // Sync viewState with currentLocation when no other view override is active.
   // Now safe because state.ts initializes DEFAULT_LOCATION from LocationService
   // synchronously, so currentLocation is correct from the very first render.
   useEffect(() => {
-      if (currentLocation.latitude && !selectedPlace && !initialCenter && !viewState) {
+      if (currentLocation.latitude && !selectedPlace && !viewState) {
           setViewState({ 
               center: { lat: currentLocation.latitude, lng: currentLocation.longitude },
               zoom: 17
           });
       }
-  }, [currentLocation, selectedPlace, initialCenter, viewState]);
+  }, [currentLocation, selectedPlace, viewState]);
 
   useEffect(() => {
     if (!selectedPlaceIdFromState) {
@@ -846,8 +830,8 @@ export const ExplorePage: React.FC = () => {
 
   const showPinPickerChrome = Boolean(isPinPicking && selectionMode);
   const mapCenter = useMemo(
-    () => viewState?.center || initialCenter || { lat: currentLocation.latitude, lng: currentLocation.longitude },
-    [viewState, initialCenter, currentLocation.latitude, currentLocation.longitude],
+    () => viewState?.center || { lat: currentLocation.latitude, lng: currentLocation.longitude },
+    [viewState, currentLocation.latitude, currentLocation.longitude],
   );
   const mapZoom = viewState?.zoom || 17;
 
@@ -1380,7 +1364,6 @@ export const ExplorePage: React.FC = () => {
           onRecenter={() => {
             if (currentLocation.latitude) {
               const center = { lat: currentLocation.latitude, lng: currentLocation.longitude };
-              setInitialCenter(null);
               setViewState({ center, zoom: 17 });
               if (mapInstance) {
                 mapInstance.panTo(center);

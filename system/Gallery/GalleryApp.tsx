@@ -30,6 +30,7 @@ import { useFileSystemVersion } from '../../os/hooks/useFileSystemVersion';
 import { Toast } from '../../os/components/Toast';
 import { MediaItem, Album, FSNode } from '../../os/types';
 import { useActivityContext } from '../../os/ActivityContext';
+import { TaskManager } from '../../os/TaskManager';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
 import { dimensToCssVars, themeToCssVars } from '../../os/utils/themeToCssVars';
 import { applySkinToThemeColors } from '../../os/SkinService';
@@ -222,7 +223,7 @@ const ConfirmDialog: React.FC<{
 };
 
 // ============================================================================
-// Async Image Component - handles IndexedDB files
+// Async Image Component - handles simulated FileSystem files
 // ============================================================================
 const AsyncImage: React.FC<{
   path: string;
@@ -295,9 +296,9 @@ const AsyncImage: React.FC<{
 // Navigation Handler
 // ============================================================================
 const GalleryNavigationHandler: React.FC = () => {
-  const { back, nav } = useGalleryGestures();
+  const { back } = useGalleryGestures();
   const navigate = useNavigate();
-  const { activityId } = useActivityContext();
+  const { taskId, activityId } = useActivityContext();
   const { navigator } = React.useContext(UNSAFE_NavigationContext);
 
   const handleBack = useCallback((): boolean => {
@@ -309,15 +310,28 @@ const GalleryNavigationHandler: React.FC = () => {
     return false;
   }, [back, navigator]);
 
+  const backRef = useRef(handleBack);
+  backRef.current = handleBack;
+
   useEffect(() => {
-    const navFn = (path: string, opts?: { replace?: boolean }) => {
-      navigate(path, { replace: opts?.replace ?? true });
+    if (!activityId) return;
+    const state = TaskManager.getState();
+    const task = taskId ? state.tasks.find(t => t.taskId === taskId) : null;
+    const isInForeignTask = task != null && task.rootAppId !== 'gallery';
+    const isTaskRoot = task == null || task.stack[0]?.activityId === activityId;
+    if (isInForeignTask || !isTaskRoot) return;
+
+    const activityNav = {
+      navigate: (path: string, opts?: { replace?: boolean }) => {
+        navigate(path, { replace: opts?.replace ?? true });
+      },
+      back: () => backRef.current(),
     };
-    AppNavigatorRegistry.registerActivity(activityId, { navigate: navFn, back: handleBack }, 'gallery');
+    AppNavigatorRegistry.registerActivity(activityId, activityNav, 'gallery');
     return () => {
-      AppNavigatorRegistry.unregisterActivity(activityId);
+      AppNavigatorRegistry.unregisterActivity(activityId, activityNav);
     };
-  }, [activityId, handleBack, navigate]);
+  }, [activityId, navigate, taskId]);
 
   useAppNavigationHandler('gallery', { onBack: handleBack });
 

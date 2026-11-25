@@ -15,6 +15,7 @@ import { useRailwayGestures } from './hooks/useRailwayGestures';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
 import { AppNavigatorRegistry } from '../../os/AppNavigatorRegistry';
 import { useActivityContext } from '../../os/ActivityContext';
+import { TaskManager } from '../../os/TaskManager';
 
 // TabBar icons
 import iconHomeNormal from './assets/tabbar/icon_home_normal.webp';
@@ -97,7 +98,7 @@ const RailwayNavigationHandler: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const nav = useNav(); const back = nav.back;
-  const { activityId } = useActivityContext();
+  const { taskId, activityId } = useActivityContext();
   const { navigator } = React.useContext(UNSAFE_NavigationContext);
   const historyIndexRef = useRef(0);
 
@@ -107,6 +108,10 @@ const RailwayNavigationHandler: React.FC = () => {
   }, [location, navigator]);
 
   const handleBackPress = useCallback((): boolean => {
+    if (location.pathname === '/payment-success') {
+      nav.replace(routes.home, {}, { popTo: '/' });
+      return true;
+    }
     const mem = navigator as any;
     const idx = typeof mem.index === 'number' ? mem.index : historyIndexRef.current;
     if (idx > 0) {
@@ -114,18 +119,32 @@ const RailwayNavigationHandler: React.FC = () => {
       return true;
     }
     return false;
-  }, [back, navigator]);
+  }, [back, location.pathname, nav, navigator]);
 
-  // Per-activity navigation registration (activity-system level)
+  const backRef = useRef(handleBackPress);
+  backRef.current = handleBackPress;
+
+  // Per-activity navigation registration for the task's root activity (foreign-task and stacked
+  // activities are registered by useAppNavigationHandler).
   useEffect(() => {
+    if (!activityId) return;
+    const state = TaskManager.getState();
+    const task = taskId ? state.tasks.find(t => t.taskId === taskId) : null;
+    const isInForeignTask = task != null && task.rootAppId !== 'railway12306';
+    const isTaskRoot = task == null || task.stack[0]?.activityId === activityId;
+    if (isInForeignTask || !isTaskRoot) return;
+
     // 默认 replace=true 兼容已有调用，但尊重显式 { replace: false }（singleTask 启动需要 push 才能保留 '/' 在历史栈底）。
-    const navFn = (path: string, opts?: { replace?: boolean }) => navigate(path, { replace: opts?.replace ?? true });
-    AppNavigatorRegistry.registerActivity(activityId, { navigate: navFn, back: handleBackPress }, 'railway12306');
+    const activityNav = {
+      navigate: (path: string, opts?: { replace?: boolean }) => navigate(path, { replace: opts?.replace ?? true }),
+      back: () => backRef.current(),
+    };
+    AppNavigatorRegistry.registerActivity(activityId, activityNav, 'railway12306');
 
     return () => {
-      AppNavigatorRegistry.unregisterActivity(activityId);
+      AppNavigatorRegistry.unregisterActivity(activityId, activityNav);
     };
-  }, [activityId, handleBackPress, navigate]);
+  }, [activityId, navigate, taskId]);
 
   useAppNavigationHandler('railway12306', { onBack: handleBackPress });
   return null;

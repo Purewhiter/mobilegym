@@ -98,6 +98,7 @@ import { useWechatGestures } from './hooks/useWechatGestures';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
 import { AppNavigatorRegistry } from '../../os/AppNavigatorRegistry';
 import { useActivityContext } from '../../os/ActivityContext';
+import { TaskManager } from '../../os/TaskManager';
 import { dimensToCssVars, themeToCssVars } from '../../os/utils/themeToCssVars';
 import { applySkinToThemeColors } from '../../os/SkinService';
 import { useDarkMode } from '../../os/hooks/useDarkMode';
@@ -128,7 +129,7 @@ const WechatNavigationHandler: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const nav = useNav(); const back = nav.back;
-  const { activityId } = useActivityContext();
+  const { taskId, activityId } = useActivityContext();
   const { navigator } = React.useContext(UNSAFE_NavigationContext);
 
   // 跟踪历史索引
@@ -179,18 +180,31 @@ const WechatNavigationHandler: React.FC = () => {
     return false;
   }, [back, nav, location.pathname, location.search, navigator]);
 
+  const backRef = useRef(handleBackPress);
+  backRef.current = handleBackPress;
+
   useEffect(() => {
+    if (!activityId) return;
+    const state = TaskManager.getState();
+    const task = taskId ? state.tasks.find(t => t.taskId === taskId) : null;
+    const isInForeignTask = task != null && task.rootAppId !== 'wechat';
+    const isTaskRoot = task == null || task.stack[0]?.activityId === activityId;
+    if (isInForeignTask || !isTaskRoot) return;
+
     // 默认 replace=true（兼容 OS 内部 finishActivity/back 等"重置到根"的旧调用），
     // 但调用方显式传 { replace: false } 时尊重之 —— singleTask 启动需要 push 才能保留 '/' 在历史栈底。
-    const navFn = (path: string, opts?: { replace?: boolean }) => {
-      navigate(path, { replace: opts?.replace ?? true });
+    const activityNav = {
+      navigate: (path: string, opts?: { replace?: boolean }) => {
+        navigate(path, { replace: opts?.replace ?? true });
+      },
+      back: () => backRef.current(),
     };
-    AppNavigatorRegistry.registerActivity(activityId, { navigate: navFn, back: handleBackPress }, 'wechat');
+    AppNavigatorRegistry.registerActivity(activityId, activityNav, 'wechat');
 
     return () => {
-      AppNavigatorRegistry.unregisterActivity(activityId);
+      AppNavigatorRegistry.unregisterActivity(activityId, activityNav);
     };
-  }, [activityId, handleBackPress, navigate]);
+  }, [activityId, navigate, taskId]);
 
   useAppNavigationHandler('wechat', { onBack: handleBackPress });
 

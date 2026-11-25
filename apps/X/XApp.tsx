@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useContext, useRef } from 'react';
 import {
   MemoryRouter,
   Route,
-  useNavigate,
   useLocation,
   Outlet,
   UNSAFE_NavigationContext,
@@ -58,7 +57,6 @@ import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler'
 import { routes } from './routes';
 
 const XNavigationHandler: React.FC = () => {
-  const navigate = useNavigate();
   const location = useLocation();
   const nav = useNav(); const back = nav.back;
   const { navigator } = useContext(UNSAFE_NavigationContext);

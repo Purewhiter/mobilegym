@@ -8,7 +8,7 @@ export const routes = defineRoutes({
   messages: { path: '/messages', description: '消息' },
   my: { path: '/my', description: '我的' },
   bankCards: { path: '/bank-cards', search: { 'toast': ['card_added'] }, description: '银行卡' },
-  bankCardsAdd: { path: '/bank-cards/add', description: '添加银行卡' },
+  bankCardsAdd: { path: '/bank-cards/add', search: { 'sheet': ['bank'], 'dialog': ['noCard', 'exit'] }, description: '添加银行卡', states: { 'sheet=bank': '添加银行卡-银行确认弹窗', 'sheet=bank&dialog=noCard': '添加银行卡-无卡提示弹窗', 'dialog=exit': '添加银行卡-退出确认弹窗' } },
   bankCardsAddVerify: { path: '/bank-cards/add/verify', search: { 'dialog': ['exit'] }, description: '添加银行卡短信验证', states: { 'dialog=exit': '退出验证确认' } },
   settingsPaymentBankCards: { path: '/settings/payment/bank-cards', description: '支付设置-银行卡' },
   chat: { path: '/chat', description: '聊天页面' },

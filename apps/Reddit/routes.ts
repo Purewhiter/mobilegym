@@ -7,7 +7,7 @@ export const routes = defineRoutes({
   communities: { path: '/communities', search: { 'menu': ['drawer'] } },
   create: { path: '/create', search: { 'sheet': ['tags'] } },
   createCommunity: { path: '/create/community' },
-  chat: { path: '/chat', search: { 'menu': ['drawer'], 'tab': ['messages', 'threads', 'requests', 'unread'] } },
+  chat: { path: '/chat', search: { 'menu': ['drawer'], 'tab': ['messages', 'threads', 'requests', 'unread'], 'sheet': ['markAllRead', 'filterChats'] } },
   chatNew: { path: '/chat/new' },
   chatByUsername: { path: '/chat/:username', search: { 'sheet': ['messageMenu', 'deleteMessage'] } },
   chatThread: { path: '/chat/:username/thread/:messageId' },

@@ -60,7 +60,7 @@ import { getLocalizedLocationName, getLocalizedWeatherCityName } from './utils/c
 import { routes } from './routes';
 
 // 城市来源说明：
-// - 主页面与城市管理页统一从 localStorage 单键 `weather` 恢复城市列表
+// - 主页面与城市管理页统一从 DeviceServer 会话的 `weather` store 恢复城市列表
 // - 若首次启动无状态，则使用 weatherStore 的默认“已添加城市”列表 + 1 个定位页（共 7 页）
 
 // 定位页天气缓存 TTL：与真机实况刷新间隔对齐（30 分钟）。

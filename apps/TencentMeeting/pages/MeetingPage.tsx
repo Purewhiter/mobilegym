@@ -125,7 +125,8 @@ export const MeetingPage: React.FC = () => {
 
     // Chat state
     const [recipient, setRecipient] = useState<{id: string, name: string} | 'all'>('all');
-    const [isSelectingRecipient, setIsSelectingRecipient] = useState(false);
+    const isChatDialogOpen = meetingParams.get('dialog') === 'chat';
+    const isSelectingRecipient = isChatDialogOpen && meetingParams.get('sheet') === 'recipient';
     const [chatMessage, setChatMessage] = useState('');
     const chatTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
     const chatScrollRef = React.useRef<HTMLDivElement | null>(null);
@@ -144,8 +145,6 @@ export const MeetingPage: React.FC = () => {
         setChatMessage('');
         // 不在这里 blur/focus：避免引发软键盘收起
     };
-
-    const isChatDialogOpen = new URLSearchParams(location.search).get('dialog') === 'chat';
 
     const scrollChatToBottom = React.useCallback(() => {
         const el = chatScrollRef.current;
@@ -320,7 +319,7 @@ export const MeetingPage: React.FC = () => {
             </div>
 
             {/* Chat Overlay */}
-            {new URLSearchParams(location.search).get('dialog') === 'chat' && (
+            {isChatDialogOpen && (
                 <div className="absolute inset-0 z-50 bg-black/50 flex flex-col justify-end">
                     <div className="bg-[#f5f5f5] w-full h-[90%] rounded-t-xl flex flex-col overflow-hidden">
                          {/* Header */}
@@ -385,7 +384,10 @@ export const MeetingPage: React.FC = () => {
                          {/* Bottom Input Area */}
                          <div className="bg-app-surface p-2 pb-safe">
                              {/* Send To Selector */}
-                             <div className="mb-1 flex min-w-0 items-center gap-1 px-2 py-2" onClick={() => setIsSelectingRecipient(true)}>
+                             <div
+                                className="mb-1 flex min-w-0 items-center gap-1 px-2 py-2"
+                                {...bindNav(routes.meeting, { search: { sheet: 'recipient' }, keep: ['dialog'] })}
+                             >
                                  <span className="shrink-0 text-sm text-black">{s.meeting_send_to}</span>
                                  <div className="flex min-w-0 flex-1 items-center text-sm font-medium text-black">
                                      <IcParticipants size={14} className="mr-1 shrink-0 text-gray-500" />
@@ -474,27 +476,14 @@ export const MeetingPage: React.FC = () => {
 
                     {/* Recipient Selection Sheet */}
                     {isSelectingRecipient && (
-                        <div className="absolute inset-0 z-[60] bg-black/30 flex flex-col justify-end" onClick={() => setIsSelectingRecipient(false)}>
-                            <div
-                                className="bg-app-surface w-full h-[90%] rounded-t-xl flex flex-col animate-slide-up overflow-hidden"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                }}
-                            >
+                        <div className="absolute inset-0 z-[60] flex flex-col justify-end">
+                            <div className="absolute inset-0 bg-black/30" {...bindBack()} />
+                            <div className="relative bg-app-surface w-full h-[90%] rounded-t-xl flex flex-col animate-slide-up overflow-hidden">
                                 {/* Header */}
                                 <div className="flex items-center h-[50px] px-2 border-b border-gray-100">
                                     <button
                                         type="button"
-                                        onPointerDown={(e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            setIsSelectingRecipient(false);
-                                        }}
-                                        onClick={(e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            setIsSelectingRecipient(false);
-                                        }}
+                                        {...bindBack<HTMLButtonElement>({ preventDefault: true, stopPropagation: true })}
                                         className="p-3 rounded-full active:bg-gray-50"
                                     >
                                         <IcNavBack size={24} className="text-black" />
@@ -518,10 +507,13 @@ export const MeetingPage: React.FC = () => {
                                 <div className="flex-1 overflow-y-auto">
                                     <div
                                         className="flex items-center justify-between px-4 py-3 active:bg-gray-50"
-                                        onClick={() => {
-                                            setRecipient('all');
-                                            setIsSelectingRecipient(false);
-                                        }}
+                                        {...bindTap({ kind: 'action', id: 'meeting.chat.recipient.select' }, {
+                                            params: { recipientId: 'all' },
+                                            onTrigger: () => {
+                                                setRecipient('all');
+                                                back();
+                                            },
+                                        })}
                                     >
                                         <div className="flex items-center gap-3">
                                             <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center">
@@ -536,10 +528,13 @@ export const MeetingPage: React.FC = () => {
                                         <div
                                             key={p.id}
                                             className="flex items-center justify-between px-4 py-3 active:bg-gray-50"
-                                            onClick={() => {
-                                                setRecipient({ id: p.id, name: p.name });
-                                                setIsSelectingRecipient(false);
-                                            }}
+                                            {...bindTap({ kind: 'action', id: 'meeting.chat.recipient.select' }, {
+                                                params: { recipientId: p.id },
+                                                onTrigger: () => {
+                                                    setRecipient({ id: p.id, name: p.name });
+                                                    back();
+                                                },
+                                            })}
                                         >
                                             <div className="flex items-center gap-3">
                                                 <div className="w-8 h-8 rounded-full bg-blue-600 overflow-hidden">

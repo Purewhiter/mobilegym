@@ -35,14 +35,17 @@ export const PaymentConfirmationPage: React.FC = () => {
   const [password, setPassword] = useState('');
 
   const showPasswordRef = useRef(false);
+  const showCancelDialogRef = useRef(false);
   const payingRef = useRef(false);
   showPasswordRef.current = showPassword;
+  showCancelDialogRef.current = showCancelDialog;
   payingRef.current = paying;
 
   useEffect(() => {
-    return BackDispatcher.register('wechat.pay.cancelDialog', () => {
+    return BackDispatcher.register(`wechat.pay.cancelDialog.${activityId}`, () => {
       const latestState = window.__OS__?.getState?.();
-      const activeTask = latestState?.activeTaskId
+      if (!latestState || latestState.isLauncherVisible || latestState.isRecentsVisible) return false;
+      const activeTask = latestState.activeTaskId
         ? latestState.tasks.find((task) => task.taskId === latestState.activeTaskId)
         : null;
       const activeActivityId = activeTask?.stack[activeTask.stack.length - 1]?.activityId;
@@ -51,6 +54,10 @@ export const PaymentConfirmationPage: React.FC = () => {
       if (showPasswordRef.current) {
         setShowPassword(false);
         setPassword('');
+        return true;
+      }
+      if (showCancelDialogRef.current) {
+        setShowCancelDialog(false);
         return true;
       }
       setShowCancelDialog(true);

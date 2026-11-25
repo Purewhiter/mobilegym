@@ -2,7 +2,7 @@ import { useEffect, useRef, useContext } from 'react';
 // UNSAFE_NavigationContext: react-router v7 no longer exposes MemoryHistory.entries,
 // but still provides navigator.index. We use this to sync the shadow HistoryTracker
 // that powers popTo. If a future version removes this context, the tracker init
-// and UNSAFE_NavigationContext usage are confined to this file + app navigation.ts files.
+// and UNSAFE_NavigationContext usage are confined to this file + os/navigation.
 import { useLocation, useNavigate, UNSAFE_NavigationContext } from 'react-router-dom';
 import { AppNavigatorRegistry } from '../AppNavigatorRegistry';
 import { AppLifecycle, type LifecycleEvent } from '../AppLifecycle';

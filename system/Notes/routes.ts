@@ -2,7 +2,12 @@ import { defineRoutes } from '../../os/navigation/routes';
 
 /** Notes's pages and the UI states each keeps in its URL. */
 export const routes = defineRoutes({
-  home: { path: '/', description: '便签列表页' },
+  home: {
+    path: '/',
+    search: { mode: ['select'], sheet: ['batchMove'] },
+    description: '便签列表页',
+    states: { 'mode=select': '批量选择模式', 'mode=select&sheet=batchMove': '批量移动文件夹弹窗' },
+  },
   todo: { path: '/todo', description: '待办页' },
   folders: {
     path: '/folders',
@@ -17,7 +22,12 @@ export const routes = defineRoutes({
     description: '回收站页',
     states: { 'sheet=actions': '笔记操作菜单', 'dialog=deleteForever': '永久删除确认', 'dialog=restoreAll': '全部恢复确认' },
   },
-  private: { path: '/private', description: '私密便签页' },
+  private: {
+    path: '/private',
+    search: { sheet: ['actions'] },
+    description: '私密便签页',
+    states: { 'sheet=actions': '私密便签操作菜单' },
+  },
   note: {
     path: '/note/:id',
     search: { sheet: ['more', 'folder', 'reminder'], dialog: ['deleteForever'] },

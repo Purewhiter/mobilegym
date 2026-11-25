@@ -6,14 +6,13 @@ import { useAlipayGestures } from '../hooks/useAlipayGestures';
 import { useAlipayStrings } from '../hooks/useAlipayStrings';
 import { useAlipayStore } from '../state';
 import { BANK_OPTIONS, type BankOption } from '../constants';
-import BackDispatcher from '../../../os/BackDispatcher';
 import { popToAlipayBankCardsList } from '../utils/popToBankCardsList';
 import { useLocale } from '@/apps/Alipay/locale';
 import { localizeBankName } from '../utils/localizeBankName';
 import { routes } from '../routes';
 
 export const AddBankCardPage: React.FC = () => {
-  const { nav, back, bindTap } = useAlipayGestures();
+  const { nav, back, bindNav, bindBack, bindTap } = useAlipayGestures();
   const s = useAlipayStrings();
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const locale = useLocale();
@@ -21,11 +20,17 @@ export const AddBankCardPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const bankCards = useAlipayStore(s => s.bankCards);
   const returnTo = searchParams.get('returnTo');
+  const sheet = searchParams.get('sheet');
+  const bankId = searchParams.get('bankId');
+  const dialog = searchParams.get('dialog');
   const [query, setQuery] = React.useState('');
-  const [selectedBank, setSelectedBank] = React.useState<BankOption | null>(null);
   const [cardNumber, setCardNumber] = React.useState('');
-  const [noCardDialog, setNoCardDialog] = React.useState(false);
-  const [showExitDialog, setShowExitDialog] = React.useState(false);
+  const selectedBank = React.useMemo<BankOption | null>(
+    () => (sheet === 'bank' && bankId ? BANK_OPTIONS.find(b => b.id === bankId) ?? null : null),
+    [sheet, bankId],
+  );
+  const noCardDialog = dialog === 'noCard';
+  const showExitDialog = dialog === 'exit';
   const getBankName = React.useCallback((name: string) => localizeBankName(name, isEnglish), [isEnglish]);
   const getPromo = React.useCallback((promo?: string) => {
     if (!promo || !isEnglish) return promo || '';
@@ -37,40 +42,13 @@ export const AddBankCardPage: React.FC = () => {
     return map[promo] || promo;
   }, [isEnglish]);
 
-  React.useEffect(() => {
-    if (selectedBank) return;
-    if (noCardDialog || showExitDialog) return;
-    return BackDispatcher.register('addBankCard.exitIntercept', () => {
-      setShowExitDialog(true);
-      return true;
-    }, 400);
-  }, [selectedBank, noCardDialog, showExitDialog]);
-
-  React.useEffect(() => {
-    if (!selectedBank) return;
-    return BackDispatcher.register('addBankCard.sheet', () => {
-      setSelectedBank(null);
-      return true;
-    }, 500);
-  }, [selectedBank]);
-
-  React.useEffect(() => {
-    if (!noCardDialog) return;
-    return BackDispatcher.register('addBankCard.noCardDialog', () => true, 600);
-  }, [noCardDialog]);
-
-  React.useEffect(() => {
-    if (!showExitDialog) return;
-    return BackDispatcher.register('addBankCard.exitDialog', () => {
-      setShowExitDialog(false);
-      return true;
-    }, 550);
-  }, [showExitDialog]);
-
   const openVerify = (bank: BankOption) => {
     const hasCard = bankCards.some(c => (c as any).bankCode === bank.id && !c.bound);
     if (!hasCard) {
-      setNoCardDialog(true);
+      nav.push(routes.bankCardsAdd, {}, {
+        search: { dialog: 'noCard' },
+        keep: ['returnTo', 'sheet', 'bankId'],
+      });
       return;
     }
     const digits = String(cardNumber || '').replace(/\D/g, '');
@@ -94,7 +72,7 @@ export const AddBankCardPage: React.FC = () => {
     <div className="bg-app-bg h-full w-full flex flex-col pt-10">
       <div className="fixed top-0 left-0 right-0 h-10 bg-app-bg z-10 pointer-events-none"></div>
       <div className="sticky top-0 z-20 bg-app-bg px-4 pt-4 pb-3 flex items-center justify-between">
-        <button {...bindTap({ kind: 'action', id: 'bankCardAdd.exit.open' }, { onTrigger: () => setShowExitDialog(true) })} className="p-1 -ml-1 active:opacity-70">
+        <button {...bindNav(routes.bankCardsAdd, { search: { dialog: 'exit' }, keep: ['returnTo'] })} className="p-1 -ml-1 active:opacity-70">
           <IcNavBack size={24} className="text-gray-800" />
         </button>
         <span className="text-lg font-medium text-gray-900">{s.add_bank_card_title}</span>
@@ -173,7 +151,7 @@ export const AddBankCardPage: React.FC = () => {
                 </div>
                 <button
                   className="text-xs px-4 py-1.5 rounded-full bg-[#EAF2FF] text-app-primary active:bg-[#DDEBFF]"
-                  {...bindTap({ kind: 'action', id: 'bankCardAdd.bank.select' }, { params: { id: b.id }, onTrigger: () => setSelectedBank(b) })}
+                  {...bindNav(routes.bankCardsAdd, { search: { sheet: 'bank', bankId: b.id }, keep: ['returnTo'] })}
                 >
                   {s.add_bank_card_add}
                 </button>
@@ -199,7 +177,7 @@ export const AddBankCardPage: React.FC = () => {
                   <div className="text-xs text-gray-400 mt-0.5">{s.add_bank_card_sms_verify}</div>
                 </div>
               </div>
-              <button className="p-2 -mr-2 active:opacity-70" {...bindTap({ kind: 'action', id: 'bankCardAdd.sheet.close' }, { onTrigger: () => setSelectedBank(null) })}>
+              <button className="p-2 -mr-2 active:opacity-70" {...bindBack<HTMLButtonElement>()}>
                 <IcClose size={18} className="text-gray-600" />
               </button>
             </div>
@@ -226,7 +204,7 @@ export const AddBankCardPage: React.FC = () => {
             </div>
             <button
               className="w-full py-3 border-t border-gray-100 text-base font-medium text-app-primary active:bg-blue-50"
-              {...bindTap({ kind: 'action', id: 'bankCardAdd.noCard.dismiss' }, { onTrigger: () => setNoCardDialog(false) })}
+              {...bindBack<HTMLButtonElement>()}
             >
               {s.add_bank_card_confirm}
             </button>
@@ -259,9 +237,8 @@ export const AddBankCardPage: React.FC = () => {
                 className="flex-1 py-3 rounded-full border border-gray-200 text-sm font-medium text-gray-900 active:bg-gray-50"
                 {...bindTap({ kind: 'action', id: 'bankCardAdd.exit.confirm' }, {
                   onTrigger: () => {
-                    setShowExitDialog(false);
                     if (!popToAlipayBankCardsList(navigator)) {
-                      back();
+                      back(2);
                     }
                   },
                 })}
@@ -270,7 +247,7 @@ export const AddBankCardPage: React.FC = () => {
               </button>
               <button
                 className="flex-1 py-3 rounded-full bg-app-primary text-sm font-medium text-white active:opacity-90"
-                {...bindTap({ kind: 'action', id: 'bankCardAdd.exit.cancel' }, { onTrigger: () => setShowExitDialog(false) })}
+                {...bindBack<HTMLButtonElement>()}
               >
                   {s.add_bank_card_continue}
               </button>

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useParams } from 'react-router-dom';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { UNSAFE_NavigationContext, useLocation, useParams } from 'react-router-dom';
 import { WECHAT_READING_CONFIG } from '../data';
 import { useWechatReadingStore } from '../state';
 import { useWechatReadingGestures } from '../hooks/useWechatReadingGestures';
@@ -12,6 +12,8 @@ import {
     LocalizedTocPanel,
 } from '../components/LocalizedReaderUI';
 import { AppNavigatorRegistry } from '../../../os/AppNavigatorRegistry';
+import { useActivityContext } from '../../../os/ActivityContext';
+import { TaskManager } from '../../../os/TaskManager';
 import { loadBook } from '../utils/bookLoader';
 import type { ParsedBook } from '../data/types';
 import { useReaderTheme } from '../hooks/useReaderTheme';
@@ -39,6 +41,8 @@ function normalizeReaderParagraph(text: string): string {
 export const ReaderPage: React.FC = () => {
     const { bookId } = useParams();
     const location = useLocation();
+    const { taskId, activityId } = useActivityContext();
+    const { navigator } = useContext(UNSAFE_NavigationContext);
     const addToBookshelf = useWechatReadingStore(s => s.addToBookshelf);
     const removeFromShelf = useWechatReadingStore(s => s.removeFromShelf);
     const shelf = useWechatReadingStore(s => s.shelf);
@@ -231,7 +235,22 @@ export const ReaderPage: React.FC = () => {
     }, [parsedBook, bookId, totalWords, totalInternalChars, jumpToExternalOffset, nav]);
 
     useEffect(() => {
+        const initialState = TaskManager.getState();
+        const initialTask = taskId ? initialState.tasks.find(t => t.taskId === taskId) : null;
+        const isInForeignTask = initialTask != null && initialTask.rootAppId !== 'wechat_reading';
+        const isTaskRoot = initialTask == null || initialTask.stack[0]?.activityId === activityId;
+        if (isInForeignTask || !isTaskRoot) {
+            return;
+        }
+
         const handleBack = () => {
+            const state = TaskManager.getState();
+            if (taskId && state.activeTaskId !== taskId) return false;
+            const currentTask = taskId ? state.tasks.find(t => t.taskId === taskId) : null;
+            if (currentTask && currentTask.stack[currentTask.stack.length - 1]?.activityId !== activityId) {
+                return false;
+            }
+
             const sp = new URLSearchParams(location.search);
             const isModalOpen = sp.get('modal') === 'shelf';
             const isToolOpen = sp.get('tool');
@@ -258,15 +277,22 @@ export const ReaderPage: React.FC = () => {
                 return true;
             }
 
-            back();
-            return true;
+            const currentIndex = (navigator as { index?: number }).index ?? 0;
+            if (currentIndex > 0) {
+                back();
+                return true;
+            }
+
+            return false;
         };
 
         AppNavigatorRegistry.setBackOverride('wechat_reading', handleBack);
         return () => {
-            AppNavigatorRegistry.setBackOverride('wechat_reading');
+            if (AppNavigatorRegistry.getBackHandler('wechat_reading') === handleBack) {
+                AppNavigatorRegistry.setBackOverride('wechat_reading');
+            }
         };
-    }, [menuVisible, back, nav, bookId, location.search]);
+    }, [activityId, taskId, menuVisible, back, nav, navigator, bookId, location.search]);
 
     const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;

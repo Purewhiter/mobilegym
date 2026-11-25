@@ -90,7 +90,7 @@ export interface RedBookSettings {
  * 临时（ephemeral）UI 导航状态。**不持久化、不入 bench 期望 diff**。
  *
  * 放在 `_temp` 命名空间下，享受两条 framework 级豁免:
- *   - `createAppStoreWithActions` 默认 partialize 排除 `_temp` → 不写 localStorage
+ *   - `createDeviceAppStore` 将 `_temp` 放入 `localKeys` → 仅保留在页面内，不向 DeviceServer 持久化
  *   - `bench_env/task/base.py` 的 `_DEFAULT_IGNORED_PATHS` 包含 `apps.*._temp` →
  *     state diff 自动忽略，agent 切 tab/分类不会产生 "非预期变化" 警告
  *

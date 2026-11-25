@@ -149,9 +149,9 @@ interface SimApi {
   resetState(): Promise<void>;
   reset(seed?: number): Promise<void>;
   warmUpAllApps(): void;
-  /** 动态导入全部 app state 模块，确保 Zustand store 已注册（不依赖 lazy App 是否已挂载） */
+  /** 兼容保留的 no-op：所有 app state 模块已由 OSContext eager 加载并注册 */
   preloadAllAppStores(): Promise<void>;
-  /** 定向预加载指定 app 的 state 模块 */
+  /** 兼容保留的 no-op：所有 app state 模块已 eager 加载 */
   preloadAppStores(appIds: string[]): Promise<void>;
   waitForData(appIds?: string[]): Promise<void>;
   /** The app's route table (os/navigation/routeTables.ts), or null when it has none. */

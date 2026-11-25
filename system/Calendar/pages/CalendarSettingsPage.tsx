@@ -14,7 +14,7 @@ import { useAppStrings } from '@/os/useAppStrings';
 import { useCalendarGestures } from '../hooks/useCalendarGestures';
 const calIcon = (name: string) => name ? `/@app-assets/Calendar/icons/${name}.svg` : '';
 
-/* ---- Local simple components (no SettingsContext dependency) ---- */
+/* ---- Local simple components ---- */
 const Item: React.FC<{ title: string; value?: string; onClick?: () => void; bind?: React.HTMLAttributes<HTMLDivElement>; showDivider?: boolean }> = ({ title, value, onClick, bind, showDivider = true }) => (
     <div>
         <div className="flex items-center px-4 py-3.5 min-h-[52px]" {...(bind ?? { onClick })}>

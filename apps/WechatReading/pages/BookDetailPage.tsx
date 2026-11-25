@@ -12,7 +12,6 @@ import { WECHAT_READING_CONFIG } from '../data';
 import { useWechatReadingStore } from '../state';
 import { useWechatReadingGestures } from '../hooks/useWechatReadingGestures';
 import { WechatReadingDownloadIcon, WechatReadingFolderIcon, WechatReadingBookshelfIcon } from '../res/icons';
-import { AppNavigatorRegistry } from '../../../os/AppNavigatorRegistry';
 import { useLocale } from '../../../os/locale';
 import { useWechatReadingStrings } from '../hooks/useWechatReadingStrings';
 import {
@@ -54,23 +53,6 @@ export const BookDetailPage: React.FC = () => {
             });
         }
     }, [bookId]);
-
-    useEffect(() => {
-        const handleBack = () => {
-            const isModalOpen = new URLSearchParams(location.search).get('modal') === 'shelf';
-            if (isModalOpen) {
-                back();
-                return true;
-            }
-            back();
-            return true;
-        };
-
-        AppNavigatorRegistry.setBackOverride('wechat_reading', handleBack);
-        return () => {
-            AppNavigatorRegistry.setBackOverride('wechat_reading');
-        };
-    }, [back, location.search]);
 
     const isInShelf = shelf.some(item => item.bookId === bookId);
 

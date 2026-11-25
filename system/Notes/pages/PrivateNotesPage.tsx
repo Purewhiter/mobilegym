@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { IcNavBack, IcLock, IcMoreVert } from '../res/icons';
 import { SIMULATOR_CONFIG } from '@/os/data';
 const { statusBarHeight, bottomGestureHeight } = SIMULATOR_CONFIG.framework;
@@ -34,8 +35,8 @@ function snippet(text: string) {
 const PrivateCard: React.FC<{
   note: Note;
   openBind: React.ButtonHTMLAttributes<HTMLButtonElement>;
-  onActions: () => void;
-}> = ({ note, openBind, onActions }) => {
+  actionsBind: React.HTMLAttributes<HTMLElement>;
+}> = ({ note, openBind, actionsBind }) => {
   const s = useAppStrings(strings, stringsEn);
   const title = note.title.trim() || s.untitled;
   const content = snippet(note.content);
@@ -57,7 +58,7 @@ const PrivateCard: React.FC<{
         </button>
         <button
           className="w-10 h-10 rounded-full flex items-center justify-center active:bg-black/5"
-          onClick={onActions}
+          {...actionsBind}
           aria-label={s.action_more}
         >
           <IcMoreVert size={18} className="text-black/60" />
@@ -68,43 +69,47 @@ const PrivateCard: React.FC<{
 };
 
 export const PrivateNotesPage: React.FC = () => {
-  const { bindNav, bindBack } = useNotesGestures();
+  const { bindNav, bindBack, bindTap, back } = useNotesGestures();
   const privateNotes = useNotesStore(selectPrivateNotes);
   const unhideNote = useNotesStore(s => s.unhideNote);
   const deleteNote = useNotesStore(s => s.deleteNote);
   const s = useAppStrings(strings, stringsEn);
 
-  const [active, setActive] = useState<Note | null>(null);
+  // The note's action sheet lives in the URL (?sheet=actions&noteId=) so system Back closes it.
+  const [searchParams] = useSearchParams();
+  const sheet = searchParams.get('sheet');
+  const active = sheet === 'actions' ? privateNotes.find(n => n.id === searchParams.get('noteId')) ?? null : null;
   const [toast, setToast] = useState({ message: '', visible: false });
 
   const topPad = statusBarHeight + 18;
 
-  const items = useMemo(() => {
-    if (!active) return [];
-    return [
-      {
-        key: 'unhide',
-        label: s.action_unset_private,
-        onClick: () => {
+  const items = active ? [
+    {
+      key: 'unhide',
+      label: s.action_unset_private,
+      bind: bindTap({ kind: 'action', id: 'notes.private.unhide' }, {
+        onTrigger: () => {
           unhideNote(active.id);
-          setActive(null);
+          back();
           setToast({ message: s.toast_unset_private, visible: true });
           window.setTimeout(() => setToast({ message: '', visible: false }), 1200);
         },
-      },
-      {
-        key: 'delete',
-        label: s.action_delete,
-        danger: true,
-        onClick: () => {
+      }),
+    },
+    {
+      key: 'delete',
+      label: s.action_delete,
+      danger: true,
+      bind: bindTap({ kind: 'action', id: 'notes.private.delete' }, {
+        onTrigger: () => {
           deleteNote(active.id);
-          setActive(null);
+          back();
           setToast({ message: s.toast_moved_to_trash, visible: true });
           window.setTimeout(() => setToast({ message: '', visible: false }), 1200);
         },
-      },
-    ];
-  }, [active, deleteNote, unhideNote, s]);
+      }),
+    },
+  ] : [];
 
   return (
     <div className="h-full w-full relative flex flex-col overflow-hidden" style={{ backgroundColor: colors.page_bg }}>
@@ -131,7 +136,7 @@ export const PrivateNotesPage: React.FC = () => {
                 key={n.id}
                 note={n}
                 openBind={bindNav(routes.note, { params: { id: n.id } })}
-                onActions={() => setActive(n)}
+                actionsBind={bindNav(routes.private, { search: { sheet: 'actions', noteId: n.id } })}
               />
             ))
           ) : (
@@ -142,7 +147,14 @@ export const PrivateNotesPage: React.FC = () => {
         </div>
       </div>
 
-      <ActionSheet visible={!!active} title={s.private_notes_title} cancelLabel={s.action_cancel} items={items} onClose={() => setActive(null)} />
+      <ActionSheet
+        visible={!!active}
+        title={s.private_notes_title}
+        cancelLabel={s.action_cancel}
+        items={items}
+        onClose={() => back()}
+        closeBind={bindBack()}
+      />
       <Toast message={toast.message} visible={toast.visible} />
     </div>
   );

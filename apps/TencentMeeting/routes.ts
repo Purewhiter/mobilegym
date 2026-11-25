@@ -45,12 +45,13 @@ export const routes = defineRoutes({
   share: { path: '/share', description: '共享屏幕' },
   meeting: {
     path: '/meeting',
-    search: { dialog: ['chat', 'exit', 'rename'], panel: ['more', 'members'], sheet: ['member'] },
+    search: { dialog: ['chat', 'exit', 'rename'], panel: ['more', 'members'], sheet: ['member', 'recipient'] },
     description: '会议进行中',
     states: {
       'dialog=chat': '会议聊天弹窗', 'dialog=exit': '退出会议弹窗', 'dialog=rename': '改名弹窗',
       'panel=more': '更多菜单', 'panel=members': '管理成员', 'sheet=member': '成员资料卡',
       'panel=members&sheet=member': '管理成员 - 成员资料卡', 'dialog=rename&panel=members': '管理成员 - 改名弹窗',
+      'dialog=chat&sheet=recipient': '会议聊天 - 选择发送对象',
     },
   },
   meetingDetail: {
@@ -69,6 +70,11 @@ export const routes = defineRoutes({
     },
   },
   history: { path: '/history', description: '历史会议' },
-  historyDetail: { path: '/history/:meetingId', description: '历史会议详情' },
+  historyDetail: {
+    path: '/history/:meetingId',
+    search: { dialog: ['participations'] },
+    description: '历史会议详情',
+    states: { 'dialog=participations': '参会记录弹窗' },
+  },
   attendees: { path: '/attendees/:id', description: '参会人员列表' },
 });

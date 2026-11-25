@@ -2,7 +2,7 @@
  * `settingsConfig.ts`：纯"配置/默认值/类型"。
  *
  * - 只放：类型、默认值、key 字典
- * - 不放：localStorage 持久化 / hooks / 业务逻辑
+ * - 不放：DeviceServer 持久化 / hooks / 业务逻辑
  * - 状态与持久化在 `state.ts`（Zustand store）
  */
 

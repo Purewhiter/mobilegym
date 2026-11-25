@@ -22,26 +22,19 @@ const pickAvatar = (usernameLike: string): string | undefined => getUserAvatar(u
 export const ChatPage: React.FC = () => {
   const chatThreads = useRedditStore((s) => s.chatThreads);
   const storeSeedChatThread = useRedditStore((s) => s.seedChatThread);
-  const { bindNav } = useRedditGestures();
+  const { bindNav, bindBack } = useRedditGestures();
   const location = useLocation();
 
   const searchParams = new URLSearchParams(location.search);
   const currentTab = (searchParams.get('tab') as ChatTabKey | null) ?? 'messages';
-  const [isMarkAllReadOpen, setIsMarkAllReadOpen] = React.useState(false);
-  const [isFilterChatsOpen, setIsFilterChatsOpen] = React.useState(false);
+  const activeSheet = searchParams.get('sheet');
+  const isMarkAllReadOpen = activeSheet === 'markAllRead';
+  const isFilterChatsOpen = activeSheet === 'filterChats';
   const [filters, setFilters] = React.useState<Record<ChatFilterKey, boolean>>({
     group: true,
     direct: true,
     modmail: true,
   });
-
-  const closeMarkAllRead = React.useCallback(() => {
-    setIsMarkAllReadOpen(false);
-  }, []);
-
-  const closeFilterChats = React.useCallback(() => {
-    setIsFilterChatsOpen(false);
-  }, []);
 
   const toggleFilter = React.useCallback((key: ChatFilterKey) => {
     setFilters(prev => ({ ...prev, [key]: !prev[key] }));
@@ -98,7 +91,7 @@ export const ChatPage: React.FC = () => {
             <button
               type="button"
               aria-label="Mark all as read"
-              onClick={() => {}}
+              {...bindNav(routes.chat, { search: { sheet: 'markAllRead' }, keep: ['tab'] })}
               className="w-9 h-9 rounded-full flex items-center justify-center active:bg-gray-100"
             >
               <img
@@ -115,7 +108,7 @@ export const ChatPage: React.FC = () => {
             <button
               type="button"
               aria-label="Chat settings"
-              onClick={() => {}}
+              {...bindNav(routes.chat, { search: { sheet: 'filterChats' }, keep: ['tab'] })}
               className="w-9 h-9 rounded-full flex items-center justify-center active:bg-gray-100"
             >
               <img
@@ -168,7 +161,7 @@ export const ChatPage: React.FC = () => {
             type="button"
             aria-label="Close dialog"
             className="absolute inset-0 bg-black/50"
-            onClick={closeMarkAllRead}
+            {...bindBack<HTMLButtonElement>()}
           />
 
           {/* sheet */}
@@ -184,7 +177,7 @@ export const ChatPage: React.FC = () => {
               <button
                 type="button"
                 aria-label="Close"
-                onClick={closeMarkAllRead}
+                {...bindBack<HTMLButtonElement>()}
                 className="w-10 h-10 rounded-full flex items-center justify-center active:bg-gray-100 text-gray-700"
               >
                 <span className="text-2xl leading-none">×</span>
@@ -198,7 +191,7 @@ export const ChatPage: React.FC = () => {
             <div className="mt-5 space-y-3">
               <button
                 type="button"
-                onClick={closeMarkAllRead}
+                {...bindBack<HTMLButtonElement>()}
                 className="w-full h-12 rounded-full bg-[#0045AC] text-white font-bold shadow-sm active:opacity-95"
               >
                 Mark All as Read
@@ -206,7 +199,7 @@ export const ChatPage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={closeMarkAllRead}
+                {...bindBack<HTMLButtonElement>()}
                 className="w-full h-12 rounded-full bg-gray-200 text-gray-800 font-bold active:opacity-95"
               >
                 Cancel
@@ -224,7 +217,7 @@ export const ChatPage: React.FC = () => {
             type="button"
             aria-label="Close filter"
             className="absolute inset-0 bg-black/50"
-            onClick={closeFilterChats}
+            {...bindBack<HTMLButtonElement>()}
           />
 
           {/* sheet */}
@@ -238,7 +231,7 @@ export const ChatPage: React.FC = () => {
               <button
                 type="button"
                 aria-label="Close"
-                onClick={closeFilterChats}
+                {...bindBack<HTMLButtonElement>()}
                 className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center active:bg-gray-200 text-gray-700"
               >
                 <span className="text-2xl leading-none">×</span>
@@ -292,7 +285,7 @@ export const ChatPage: React.FC = () => {
             <div className="mt-6">
               <button
                 type="button"
-                onClick={closeFilterChats}
+                {...bindBack<HTMLButtonElement>()}
                 className="w-full h-12 rounded-full bg-[#0045AC] text-white font-bold shadow-sm active:opacity-95"
               >
                 Done

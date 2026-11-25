@@ -11,7 +11,6 @@ import {
   MemoryRouter,
   Outlet,
   Route,
-  useNavigate,
   useLocation,
   UNSAFE_NavigationContext,
 } from 'react-router-dom';
@@ -38,7 +37,6 @@ import { useNav } from '../../os/navigation';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
 
 const RedditNavigationHandler: React.FC = () => {
-  const navigate = useNavigate();
   const location = useLocation();
   const nav = useNav(); const back = nav.back;
   const { navigator } = useContext(UNSAFE_NavigationContext);

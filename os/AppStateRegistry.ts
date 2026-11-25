@@ -1,5 +1,5 @@
 // Global App State Registry
-// All apps now use Zustand stores via createAppStoreWithActions.
+// Apps register Zustand stores via createDeviceAppStore (or createAppStore).
 // State is read directly from the store registry.
 
 import type { AppId } from './types';

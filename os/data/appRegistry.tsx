@@ -61,7 +61,7 @@ const FILE_SYSTEM_WAIT_MS = 5000;
 // Data loaders: 让 App 的 lazy 包装 await preload + hydrateStore + waitReady
 // 完成后再返回 component。这样 Suspense fallback (AppLaunchSplash) 自动跨越
 //   - 模块下载（小，几十 KB）
-//   - 数据加载（大，13MB JSON.parse / sqlite-wasm deserialize）
+//   - 数据加载（如 DeviceServer 初始同步与目录/快照加载）
 // 直到数据 ready，真实 App 才挂载——彻底消除"App 进了但 base feed 是空的"race。
 // 不需要每个 App 自己再 useEffect(() => preload()) 或 isBaseLoaded splash gate。
 //
