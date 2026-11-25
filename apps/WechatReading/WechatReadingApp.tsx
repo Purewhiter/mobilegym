@@ -1,6 +1,6 @@
 
-import React, { useCallback, useEffect } from 'react';
-import { MemoryRouter, Route, useLocation, useSearchParams, Outlet } from 'react-router-dom';
+import React, { useCallback, useContext, useEffect } from 'react';
+import { MemoryRouter, Route, UNSAFE_NavigationContext, useLocation, useSearchParams, Outlet } from 'react-router-dom';
 import { ActivityRouteHost } from '../../os/components/ActivityRouteHost';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
 import { useWechatReadingStore } from './state';
@@ -50,6 +50,7 @@ const MAIN_TAB_PATHS = ['/', '/bookshelf', '/audiobooks', '/me'];
 const NavigationHandler: React.FC = () => {
     const location = useLocation();
     const [searchParams] = useSearchParams();
+    const { navigator } = useContext(UNSAFE_NavigationContext);
     const nav = useNav(); const back = nav.back;
 
     // Sync audioSubTab ephemeral state from URL
@@ -66,9 +67,13 @@ const NavigationHandler: React.FC = () => {
         if (isMainTab && !hasQueryParams) {
             return false;
         }
+        const index = (navigator as { index?: number }).index ?? 0;
+        if (index <= 0) {
+            return false;
+        }
         back();
         return true;
-    }, [back, location.pathname, location.search]);
+    }, [back, location.pathname, location.search, navigator]);
 
     useAppNavigationHandler('wechat_reading', { onBack: handleBackPress });
 
