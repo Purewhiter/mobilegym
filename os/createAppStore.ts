@@ -1,7 +1,7 @@
 // os/createAppStore.ts
 import { create, type StoreApi } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
-import { debouncedSetItem, cancelPending, immediateSetItem } from './debouncedPersist';
+import { debouncedSetItem, cancelPending } from './debouncedPersist';
 import PackageManagerService from './PackageManagerService';
 
 type AnyStore = StoreApi<any>;
@@ -47,14 +47,6 @@ function hasLocalStorage(): boolean {
   return typeof localStorage !== 'undefined';
 }
 
-function stripFunctions(state: Record<string, any>): Record<string, any> {
-  const result: Record<string, any> = {};
-  for (const [k, v] of Object.entries(state)) {
-    if (typeof v !== 'function') result[k] = v;
-  }
-  return result;
-}
-
 function parsePersistedAppState(raw: string | null): Record<string, any> | undefined {
   if (!raw) return undefined;
   try {
@@ -76,14 +68,6 @@ function parsePersistedAppState(raw: string | null): Record<string, any> | undef
 export function readPersistedAppState(appId: string): Record<string, any> | undefined {
   if (!hasLocalStorage()) return undefined;
   return parsePersistedAppState(localStorage.getItem(appId));
-}
-
-export function writePersistedAppState(appId: string, state: Record<string, any>): void {
-  if (!hasLocalStorage()) return;
-  immediateSetItem(appId, JSON.stringify({
-    state: stripFunctions(state),
-    version: 0,
-  }));
 }
 
 /**
@@ -128,7 +112,7 @@ export function createAppStore<T extends Record<string, any>>(
   return store;
 }
 
-/** 创建不持久化的 Store（如 Calculator2 等纯内存 App） */
+/** 创建不持久化的纯内存 Store（主要用于单元测试） */
 export function createVolatileAppStore<T extends Record<string, any>>(
   appId: string,
   initialState: T,
@@ -307,10 +291,6 @@ export function invalidateStateCache(appId: string) {
 
 export function getStore(appId: string): AnyStore | undefined {
   return storeRegistry.get(appId);
-}
-
-export function getAllRegisteredAppIds(): string[] {
-  return [...storeRegistry.keys()];
 }
 
 export function getAllStoreStates(): Record<string, any> {

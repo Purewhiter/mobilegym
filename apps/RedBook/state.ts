@@ -108,7 +108,7 @@ export const useRedBookStore = createDeviceAppStore<RedBookStoreState, RedBookAc
   'redbook',
   initialState,
   { localKeys: ['_temp'] },
-  ({ command }, set, get) => {
+  ({ command, optimistic }, set, get) => {
     const run = (name: string) => async (...args: unknown[]) => {
       await command(name, ...args);
     };
@@ -138,7 +138,27 @@ export const useRedBookStore = createDeviceAppStore<RedBookStoreState, RedBookAc
       removeSearchHistory: run('removeSearchHistory'),
       clearSearchHistory: run('clearSearchHistory'),
       clearCache: run('clearCache'),
-      updateSettings: run('updateSettings'),
+      updateSettings: async (category, updates) => {
+        await optimistic(
+          (s: RedBookStoreState) => {
+            if (category === 'language' && (typeof updates === 'string' || updates === null)) {
+              return { settings: { ...s.settings, language: updates } };
+            }
+            if (updates && typeof updates === 'object' && !Array.isArray(updates) && category !== 'language') {
+              return {
+                settings: {
+                  ...s.settings,
+                  [category]: { ...(s.settings[category] as object), ...updates },
+                },
+              };
+            }
+            return {};
+          },
+          'updateSettings',
+          category,
+          updates,
+        );
+      },
     };
   },
 );

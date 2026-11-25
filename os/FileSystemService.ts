@@ -443,8 +443,6 @@ export async function clearFileSystemDB(): Promise<void> {
   changed();
 }
 
-export const destroyFileSystemDB = clearFileSystemDB;
-
 // ============================================================================
 // Agent API
 // ============================================================================

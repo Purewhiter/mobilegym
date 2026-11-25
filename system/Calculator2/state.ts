@@ -1,4 +1,4 @@
-import { createAppStoreWithActions } from '../../os/createAppStore';
+import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { evaluate } from './utils/evaluator';
 import { appendToken, appendFunction, deleteLastChar, type CalcState } from './utils/expressionBuilder';
 import { localize, normalize } from './utils/tokenizer';
@@ -48,6 +48,14 @@ function liveEvaluate(formula: string) {
   useCalculator2Store.setState({ result: evalResult.kind === 'success' ? evalResult.value : '' });
 }
 
+function scheduleLiveEvaluate(formula: string) {
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => liveEvaluate(formula));
+  } else {
+    liveEvaluate(formula);
+  }
+}
+
 // ========== Store ==========
 
 const initialState: Calculator2State = {
@@ -56,17 +64,25 @@ const initialState: Calculator2State = {
   result: '',
 };
 
-export const useCalculator2Store = createAppStoreWithActions<Calculator2State, Calculator2Actions>(
+export const useCalculator2Store = createDeviceAppStore<Calculator2State, Calculator2Actions>(
   'calculator2',
   initialState,
-  (set, get) => ({
+  {
+    localKeys: ['state', 'formula', 'result'],
+    syncSetState: true,
+    resetState: () => {
+      _isEdited = false;
+      return { ...initialState };
+    },
+  },
+  (_device, set, get) => ({
     inputDigit: (digit: string) => {
       const cur = get();
       const [newFormula, edited] = appendToken(cur.formula, digit, cur.state, _isEdited);
       _isEdited = edited;
       const newState = (cur.state === 'RESULT' || cur.state === 'ERROR') ? 'INPUT' as CalcState : cur.state;
       set({ formula: newFormula, state: newState });
-      requestAnimationFrame(() => liveEvaluate(newFormula));
+      scheduleLiveEvaluate(newFormula);
     },
 
     inputDecimal: () => {
@@ -75,7 +91,7 @@ export const useCalculator2Store = createAppStoreWithActions<Calculator2State, C
       _isEdited = edited;
       const newState = (cur.state === 'RESULT' || cur.state === 'ERROR') ? 'INPUT' as CalcState : cur.state;
       set({ formula: newFormula, state: newState });
-      requestAnimationFrame(() => liveEvaluate(newFormula));
+      scheduleLiveEvaluate(newFormula);
     },
 
     inputOperator: (op: string) => {
@@ -84,7 +100,7 @@ export const useCalculator2Store = createAppStoreWithActions<Calculator2State, C
       _isEdited = edited;
       const newState = (cur.state === 'RESULT' || cur.state === 'ERROR') ? 'INPUT' as CalcState : cur.state;
       set({ formula: newFormula, state: newState });
-      requestAnimationFrame(() => liveEvaluate(newFormula));
+      scheduleLiveEvaluate(newFormula);
     },
 
     inputFunction: (name: string) => {
@@ -93,7 +109,7 @@ export const useCalculator2Store = createAppStoreWithActions<Calculator2State, C
       _isEdited = edited;
       const newState = (cur.state === 'RESULT' || cur.state === 'ERROR') ? 'INPUT' as CalcState : cur.state;
       set({ formula: newFormula, state: newState });
-      requestAnimationFrame(() => liveEvaluate(newFormula));
+      scheduleLiveEvaluate(newFormula);
     },
 
     inputConstant: (value: string) => {
@@ -109,7 +125,7 @@ export const useCalculator2Store = createAppStoreWithActions<Calculator2State, C
       const newState = (cur.state === 'RESULT' || cur.state === 'ERROR') ? 'INPUT' as CalcState : cur.state;
       const newFormula = localize(newNorm);
       set({ formula: newFormula, state: newState });
-      requestAnimationFrame(() => liveEvaluate(newFormula));
+      scheduleLiveEvaluate(newFormula);
     },
 
     inputParen: (paren: '(' | ')') => {
@@ -118,7 +134,7 @@ export const useCalculator2Store = createAppStoreWithActions<Calculator2State, C
       _isEdited = edited;
       const newState = (cur.state === 'RESULT' || cur.state === 'ERROR') ? 'INPUT' as CalcState : cur.state;
       set({ formula: newFormula, state: newState });
-      requestAnimationFrame(() => liveEvaluate(newFormula));
+      scheduleLiveEvaluate(newFormula);
     },
 
     onDelete: () => {
@@ -126,7 +142,7 @@ export const useCalculator2Store = createAppStoreWithActions<Calculator2State, C
       const newFormula = deleteLastChar(cur.formula);
       _isEdited = true;
       set({ formula: newFormula, state: 'INPUT' });
-      requestAnimationFrame(() => liveEvaluate(newFormula));
+      scheduleLiveEvaluate(newFormula);
     },
 
     onClear: () => {
@@ -174,5 +190,4 @@ export const useCalculator2Store = createAppStoreWithActions<Calculator2State, C
       _animCallbacks = cbs;
     },
   }),
-  { partialize: () => ({}) },
 );

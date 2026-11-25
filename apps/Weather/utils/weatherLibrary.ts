@@ -13,16 +13,14 @@ import type {
   WeatherLibraryEntry,
 } from '../types';
 import type { ResolvedWeatherEntry } from '../device';
-import { DeviceClient } from '../../../os/device/DeviceClient';
-import { ensureDeviceSynced } from '../../../os/device/deviceStore';
+import { runDeviceQuery } from '../../../os/device/deviceStore';
 import { useWeatherStore } from '../state';
 
 export async function findLibraryEntry(
   lonLat: string,
   cityId?: string,
 ): Promise<ResolvedWeatherEntry | null> {
-  await ensureDeviceSynced('weather');
-  return DeviceClient.query<ResolvedWeatherEntry | null>(
+  return runDeviceQuery<ResolvedWeatherEntry | null>(
     'weather',
     'entry',
     { lonLat, cityId },
@@ -41,8 +39,7 @@ export async function findLibraryHistorical(
   lonLat: string,
   cityId?: string,
 ): Promise<WeatherDaily | null> {
-  await ensureDeviceSynced('weather');
-  return DeviceClient.query<WeatherDaily | null>(
+  return runDeviceQuery<WeatherDaily | null>(
     'weather',
     'historical',
     { lonLat, cityId },
@@ -53,8 +50,7 @@ export async function findLibraryAirForecast(
   lonLat: string,
   cityId?: string,
 ): Promise<AirQualityForecastDay[] | null> {
-  await ensureDeviceSynced('weather');
-  return DeviceClient.query<AirQualityForecastDay[] | null>(
+  return runDeviceQuery<AirQualityForecastDay[] | null>(
     'weather',
     'airForecast',
     { lonLat, cityId },
@@ -65,8 +61,7 @@ export async function findLibraryLocationName(
   lonLat: string,
   cityId?: string,
 ): Promise<string | null> {
-  await ensureDeviceSynced('weather');
-  return DeviceClient.query<string | null>(
+  return runDeviceQuery<string | null>(
     'weather',
     'locationName',
     { lonLat, cityId },

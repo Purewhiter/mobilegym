@@ -246,7 +246,9 @@ const commands: AppModule<RailwayDeviceState>['commands'] = {
   },
   toggleSetting(ctx, [key]) {
     const name = String(key) as keyof RailwaySettings;
-    if (typeof ctx.state.settings[name] !== 'boolean') throw new Error(`railway12306 setting ${name} is not a switch`);
+    if (typeof ctx.state.settings[name] !== 'boolean') {
+      throw new DeviceError(400, `railway12306 setting ${name} is not a switch`);
+    }
     ctx.state = { ...ctx.state, settings: { ...ctx.state.settings, [name]: !ctx.state.settings[name] } };
   },
   markNotificationRead(ctx, [id]) {
@@ -259,7 +261,13 @@ const commands: AppModule<RailwayDeviceState>['commands'] = {
     const existing = next.isDefault
       ? ctx.state.invoiceHeaders.map(h => ({ ...h, isDefault: false }))
       : [...ctx.state.invoiceHeaders];
-    ctx.state = { ...ctx.state, invoiceHeaders: [{ ...next, id: `ih_${now}` }, ...existing] };
+    const existingIds = new Set(ctx.state.invoiceHeaders.map(h => h.id));
+    const baseId = `ih_${now}`;
+    let id = baseId;
+    for (let suffix = 2; existingIds.has(id); suffix += 1) {
+      id = `${baseId}_${suffix}`;
+    }
+    ctx.state = { ...ctx.state, invoiceHeaders: [{ ...next, id }, ...existing] };
   },
   setInvoiceEmail(ctx, [email]) {
     ctx.state = { ...ctx.state, invoiceEmail: String(email ?? '') };

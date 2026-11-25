@@ -158,6 +158,31 @@ export async function ensureDeviceSynced(appId: string, force = false): Promise<
 
 // ── Store ──────────────────────────────────────────────────────────
 
+/** Structural equality for JSON-serializable state (treats `undefined` object keys as absent). */
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!jsonEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(objB, key) || !jsonEqual(objA[key], objB[key])) return false;
+  }
+  return true;
+}
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
 const isUiEvent = (value: unknown) =>
   typeof Event !== 'undefined'
   && (value instanceof Event || (typeof value === 'object' && value !== null && (value as { nativeEvent?: unknown }).nativeEvent instanceof Event));
@@ -460,6 +485,44 @@ export function createDeviceAppStore<
   // ── saves (syncSetState) ──
   let saveQueued = false;
 
+  /**
+   * Reconcile a server-returned state snapshot against what the page sent or
+   * held, preserving references for unchanged keys while adopting any fields
+   * the server transformed, normalized, populated, or consumed (e.g. Weather
+   * turning `weatherLibrary` into `bundlesByCityId` and populating `clock`).
+   */
+  const reconcileServerPart = (
+    serverAck: Record<string, unknown>,
+    baseline: Record<string, unknown>,
+    overrides?: Map<string, unknown>,
+  ): { serverPart: Record<string, unknown>; changed: boolean } => {
+    const serverPart: Record<string, unknown> = {};
+    let changed = false;
+    for (const [k, v] of Object.entries(serverAck)) {
+      if (typeof v === 'function' || localKeys.has(k) || v === undefined) continue;
+      if (overrides?.has(k) && jsonEqual(overrides.get(k), v)) {
+        serverPart[k] = overrides.get(k);
+      } else if (!overrides?.has(k) && Object.prototype.hasOwnProperty.call(baseline, k) && jsonEqual(baseline[k], v)) {
+        serverPart[k] = baseline[k];
+      } else {
+        serverPart[k] = v;
+      }
+      if (!Object.prototype.hasOwnProperty.call(baseline, k) || !Object.is(serverPart[k], baseline[k])) {
+        changed = true;
+      }
+    }
+    if (!changed) {
+      for (const [k, v] of Object.entries(baseline)) {
+        if (typeof v === 'function' || localKeys.has(k) || v === undefined) continue;
+        if (!Object.prototype.hasOwnProperty.call(serverPart, k)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    return { serverPart, changed };
+  };
+
   /** Save the page's state once the queue gets there; later writes ride along. */
   function scheduleSave(): void {
     if (saveQueued) return;
@@ -472,19 +535,39 @@ export function createDeviceAppStore<
         const snapshot = serverData(store.getState());
         const taken = unsaved;
         unsaved = [];
+        let saved: { state?: unknown };
         try {
           try {
-            await api.command(appId, '__replace', [snapshot], TimeService.now());
+            saved = await api.command(appId, '__replace', [snapshot], TimeService.now());
           } catch (err) {
             if (!isUninitialized(err)) throw err;
-            await api.putState(appId, snapshot);
+            saved = await api.putState(appId, snapshot);
           }
         } catch (err) {
           // Still not in the session -- unless a reset dropped them along with it.
           if (gen === DeviceClient.generation()) unsaved = [...taken, ...unsaved];
           throw err;
         }
-        if (gen === DeviceClient.generation()) bumpVersion(appId);
+        if (gen !== DeviceClient.generation()) return;
+        const serverAck = isPlainRecord(saved?.state) ? saved.state : null;
+        if (serverAck) {
+          serverState = serverAck;
+          // Only adopt server-normalized keys when no newer page writes are
+          // queued, so dirty concurrent edits and `localKeys` are never clobbered.
+          if (!unsaved.length && !jsonEqual(snapshot, serverAck)) {
+            const current = store.getState() as Record<string, unknown>;
+            const { serverPart } = reconcileServerPart(serverAck, current);
+            const next: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(current)) {
+              if (typeof v === 'function' || localKeys.has(k)) next[k] = v;
+            }
+            Object.assign(next, serverPart);
+            const fixed = options.normalize?.(next as S);
+            if (fixed) Object.assign(next, fixed);
+            localSet(next as S & A, true);
+          }
+        }
+        bumpVersion(appId);
       }, gen);
     })();
     busy(save).catch((err) => {
@@ -545,21 +628,53 @@ export function createDeviceAppStore<
           return api.putState(appId, prepared.payload);
         }, gen);
         if (DeviceClient.generation() !== gen) throw new DeviceStaleError();
-        const laterWrites = prepared ? unsaved.slice(prepared.queuedWrites) : [];
-        if (prepared && localChanges.size && laterWrites.length) {
-          // Rebase page writes that ran against the old mirror. In particular,
-          // two appends to the same array both survive. Their save is queued.
-          const current = store.getState();
-          const next = applyWrites({ ...prepared.before, ...Object.fromEntries(localChanges) }, laterWrites);
-          for (const key of localKeys) {
-            if (!localChanges.has(key)) (next as Record<string, unknown>)[key] = current[key];
+        if (options.syncSetState) {
+          const laterWrites = prepared ? unsaved.slice(prepared.queuedWrites) : [];
+          const serverAck = isPlainRecord(pushed?.state) ? pushed.state : null;
+          if (serverAck) serverState = serverAck;
+          if (prepared) {
+            const before = prepared.before as Record<string, unknown>;
+            const { serverPart, changed: serverChanged } = serverAck
+              ? reconcileServerPart(serverAck, before, localChanges)
+              : {
+                  serverPart: serverData({ ...before, ...Object.fromEntries(localChanges) }),
+                  changed: [...localChanges.keys()].some((k) => !localKeys.has(k)),
+                };
+            const localKeyChanged = [...localChanges.keys()].some((k) => localKeys.has(k));
+            if (serverChanged || localKeyChanged) {
+              const current = store.getState() as Record<string, unknown>;
+              const base: Record<string, unknown> = {};
+              for (const [k, v] of Object.entries(current)) {
+                if (typeof v === 'function') base[k] = v;
+              }
+              Object.assign(base, serverPart);
+              for (const key of localKeys) {
+                base[key] = localChanges.has(key)
+                  ? localChanges.get(key)
+                  : (laterWrites.length ? before[key] : current[key]);
+              }
+              const fixed = options.normalize?.(base as S);
+              if (fixed) Object.assign(base, fixed);
+              if (laterWrites.length) {
+                // Rebase page writes that ran against the old mirror. In particular,
+                // two appends to the same array both survive. Their save is queued.
+                const next = applyWrites(base, laterWrites);
+                for (const key of localKeys) {
+                  if (!localChanges.has(key)) (next as Record<string, unknown>)[key] = current[key];
+                }
+                localSet(next as S & A, true);
+              } else {
+                localSet(base as S & A, true);
+              }
+            }
           }
-          localSet(next as S & A, true);
-        } else if (localChanges.size) {
-          localSet(Object.fromEntries(localChanges) as Partial<S & A>);
+          bumpVersion(appId);
+        } else {
+          if (localChanges.size) {
+            localSet(Object.fromEntries(localChanges) as Partial<S & A>);
+          }
+          adopt(pushed.state);
         }
-        if (options.syncSetState) bumpVersion(appId);
-        else adopt(pushed.state);
       } catch (err) {
         recordDeviceFailure(`${appId}.setState`, err, gen);
         throw err;
@@ -618,6 +733,60 @@ function evictQueries(): void {
 /** Data version a query depends on: catalog queries read only shared read-only data. */
 const queryVersion = (appId: string, catalog: boolean) => (catalog ? 0 : versions.get(appId) ?? 0);
 
+async function executeDeviceQuery<T>(
+  appId: string,
+  name: string,
+  args: Record<string, unknown>,
+  generation: number,
+): Promise<T> {
+  const attempt = async () => {
+    const ready = readyHooks.get(appId);
+    await ready?.();
+    try {
+      return await DeviceClient.query<T>(appId, name, args);
+    } catch (err) {
+      // The session was replaced underneath us: sync it, then retry once.
+      if (!isUninitialized(err) || !ready) throw err;
+      await ready(true);
+      return DeviceClient.query<T>(appId, name, args);
+    }
+  };
+  for (let tries = 0; ; tries += 1) {
+    try {
+      const data = await attempt();
+      if (DeviceClient.generation() !== generation) throw new DeviceStaleError();
+      return data;
+    } catch (err) {
+      const delay = QUERY_RETRY_DELAYS_MS[tries];
+      if (err instanceof DeviceStaleError || isRejectedRequest(err) || delay === undefined) throw err;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (DeviceClient.generation() !== generation) throw new DeviceStaleError();
+    }
+  }
+}
+
+/**
+ * Run a one-off device query outside React (`useDeviceQuery`), with the same
+ * guarantees: wait for session sync, re-sync once on a 409 uninitialized
+ * response, retry transient failures, hold `whenIdle()`, and record permanent
+ * failures against the episode (`deviceQueryFailures()`).
+ */
+export async function runDeviceQuery<T>(
+  appId: string,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
+  const generation = DeviceClient.generation();
+  const work = executeDeviceQuery<T>(appId, name, args, generation).catch((err) => {
+    if (!(err instanceof DeviceStaleError) && generation === DeviceClient.generation()) {
+      recordDeviceFailure(`${appId}.${name}`, err, generation);
+    }
+    throw err;
+  });
+  DeviceClient.hold(work);
+  return work;
+}
+
 function fetchQuery(
   key: string,
   appId: string,
@@ -629,30 +798,6 @@ function fetchQuery(
   const entry = queryCache.get(key);
   if (entry?.inflight || entry?.version === version) return;
   const generation = DeviceClient.generation();
-  const attempt = async () => {
-    const ready = readyHooks.get(appId);
-    await ready?.();
-    try {
-      return await DeviceClient.query(appId, name, args);
-    } catch (err) {
-      // The session was replaced underneath us: sync it, then retry once.
-      if (!isUninitialized(err) || !ready) throw err;
-      await ready(true);
-      return DeviceClient.query(appId, name, args);
-    }
-  };
-  const run = async () => {
-    for (let tries = 0; ; tries += 1) {
-      try {
-        return await attempt();
-      } catch (err) {
-        const delay = QUERY_RETRY_DELAYS_MS[tries];
-        if (err instanceof DeviceStaleError || isRejectedRequest(err) || delay === undefined) throw err;
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        if (DeviceClient.generation() !== generation) throw new DeviceStaleError();
-      }
-    }
-  };
   /** The data moved on (or the session was reset) while this request ran: fetch again if a page still shows it. */
   const refreshIfBehind = () => {
     const latest = queryVersion(appId, catalog);
@@ -663,7 +808,7 @@ function fetchQuery(
     else queryCache.delete(key);
     refreshIfBehind();
   };
-  const inflight = run().then(
+  const inflight = executeDeviceQuery(appId, name, args, generation).then(
     (data) => {
       if (generation !== DeviceClient.generation()) {
         discardStale();

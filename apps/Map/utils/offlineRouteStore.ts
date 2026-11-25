@@ -1,6 +1,7 @@
 /**
- * 离线路线快照：routes.json + localStorage 增量；起终点需在快照区域内匹配。
+ * 离线路线快照：routes.json + 单 episode 内存增量；起终点需在快照区域内匹配。
  */
+import { DeviceClient } from '../../../os/device/DeviceClient';
 import type { Locale } from '../../../os/locale';
 import { holdBusy } from '@/os/idle';
 import type { OfflinePlaceRow } from './offlinePlaceStore';
@@ -81,7 +82,6 @@ function resolveRoutePayload(raw: OfflineRoutePayloadRaw, locale: Locale): Offli
   };
 }
 
-const LS_ROUTES_KEY = 'map_offline_routes';
 const NEAR_POI_MATCH_M = 50;
 
 type RoutesSnapshot = {
@@ -120,29 +120,27 @@ async function loadPlacesForMatch(): Promise<Record<string, OfflinePlaceRow> | n
   return snap?.places ?? null;
 }
 
+let routeCache: { generation: number; routes: Record<string, OfflineRoutePayloadRaw> } = {
+  generation: -1,
+  routes: {},
+};
+
 function readRouteCache(): Record<string, OfflineRoutePayloadRaw> {
-  try {
-    const raw = localStorage.getItem(LS_ROUTES_KEY);
-    if (!raw) return {};
-    const p = JSON.parse(raw) as { routes?: Record<string, OfflineRoutePayloadRaw> };
-    return p.routes ?? {};
-  } catch {
-    return {};
+  const gen = DeviceClient.generation();
+  if (routeCache.generation !== gen) {
+    routeCache = { generation: gen, routes: {} };
   }
+  return routeCache.routes;
 }
 
-function writeRouteCache(routes: Record<string, OfflineRoutePayloadRaw>) {
-  try {
-    localStorage.setItem(LS_ROUTES_KEY, JSON.stringify({ routes }));
-  } catch {
-    /* quota */
-  }
+/** Reset the per-episode in-memory route cache (also clears automatically on session reset). */
+export function resetOfflineRouteCache(): void {
+  routeCache = { generation: DeviceClient.generation(), routes: {} };
 }
 
 export function cacheRouteByKey(routeKey: string, payload: OfflineRoutePayload) {
   const prev = readRouteCache();
   prev[routeKey] = payload;
-  writeRouteCache(prev);
 }
 
 function findNearestPlaceId(

@@ -249,9 +249,13 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
             .filter(([, value]) => value !== undefined && value !== null)
             .map(([name]) => name)
           : [];
+        const hasOsSyncFields = hasOs && Object.entries(patch.os!).some(
+          ([key, value]) => key !== 'providers' && value !== undefined && value !== null,
+        );
         const multiTarget = appEntries.length > 1
           || (hasOs && appEntries.length >= 1)
-          || providerNames.length > 1;
+          || providerNames.length > 1
+          || (hasOsSyncFields && providerNames.length >= 1);
 
         const finishReload = () => {
           if (reload) {
@@ -264,8 +268,10 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
           // Single-target fast path: a rejected device-backed patch already stays out of
           // the server and mirror without needing sibling rollback.
           const pending: Promise<void>[] = [];
+          let osHandle: OsPatchHandle | null = null;
           if (hasOs) {
-            pending.push(...applyOsStatePatchWithRollback(patch.os!, { source: 'external' }).pending);
+            osHandle = applyOsStatePatchWithRollback(patch.os!, { source: 'external' });
+            pending.push(...osHandle.pending);
           }
           for (const [appId, appPatch] of appEntries) {
             const store = getStore(appId)!;
@@ -281,7 +287,12 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
             if (deep) store.setState(applyPatch(currentData));
             else store.setState(appPatch as any);
           }
-          return Promise.all(pending).then(finishReload);
+          return Promise.all(pending)
+            .catch((err) => {
+              osHandle?.rollbackSync();
+              throw err;
+            })
+            .then(finishReload);
         }
 
         // Multi-target transactional path: sync all targeted device stores first so

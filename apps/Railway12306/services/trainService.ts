@@ -12,8 +12,7 @@
 import { initSession, queryTickets, queryTransfer, queryTrainStops, isSessionValid, type StopInfo, type TicketQueryResult, type TransferQueryResult } from './railwayApi';
 import { getStationCode, getStationName } from './stationService';
 import { normalizeTrainType, type CatalogClock } from './catalogService';
-import { DeviceClient } from '../../../os/device/DeviceClient';
-import { ensureDeviceSynced } from '../../../os/device/deviceStore';
+import { runDeviceQuery } from '../../../os/device/deviceStore';
 import { getISOString } from '../../../os/TimeService';
 import type { TrainInfo, SeatInfo, TransferPlan, BerthPrice } from '../types';
 import { getAllStations } from '../data/stations';
@@ -97,17 +96,9 @@ function restoreSeatCounts(seats: SeatInfo[]): SeatInfo[] {
 }
 
 /** null = catalog 未覆盖该 OD */
-/** Catalog query on the device server; the session must hold this app's state first. */
+/** Catalog query on the device server; syncs first, retries on 409 / transient errors, and records failures. */
 async function catalogQuery<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  await ensureDeviceSynced('railway12306');
-  try {
-    return await DeviceClient.query<T>('railway12306', name, args);
-  } catch (err) {
-    // The server lost this session's state (restart): sync it again, retry once.
-    if ((err as { status?: number })?.status !== 409) throw err;
-    await ensureDeviceSynced('railway12306', true);
-    return DeviceClient.query<T>('railway12306', name, args);
-  }
+  return runDeviceQuery<T>('railway12306', name, args);
 }
 
 async function queryDirectFromCatalog(fromName: string, toName: string, date: string): Promise<TrainInfo[] | null> {

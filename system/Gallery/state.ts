@@ -1,3 +1,8 @@
-import { createAppStore } from '../../os/createAppStore';
+import { createDeviceAppStore } from '../../os/device/deviceStore';
 
-export const useGalleryStore = createAppStore('gallery', {});
+export const useGalleryStore = createDeviceAppStore<Record<string, never>, Record<never, never>>(
+  'gallery',
+  {},
+  { localKeys: [], syncSetState: true },
+  () => ({}),
+);

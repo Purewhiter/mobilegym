@@ -124,11 +124,6 @@ export const selectWifiSavedNetworks = memoSelector(
   (networks) => networks,
 );
 
-export const selectWifiConnectedSsid = (_s: SettingsStore) => {
-  const os = useOsStateStore.getState();
-  return os.settings.global.wifiEnabled ? os.hardware.wifi.connectedSsid : undefined;
-};
-
 export const selectPagesData = (s: SettingsStore) => s._temp.pagesData;
 export const selectPagesLoading = (s: SettingsStore) => s._temp.pagesLoading;
 export const selectPagesError = (s: SettingsStore) => s._temp.pagesError;
@@ -156,17 +151,6 @@ export function useWifiActions() {
 }
 
 // ── Generic preference helpers (OS preference routing, not store-based) ──
-
-export function getPreferenceValue(state: SettingsConfigState, key: string): SettingsValue | undefined {
-  return state.preferences[key];
-}
-
-export function setPreferenceValue(prev: SettingsConfigState, key: string, value: SettingsValue): SettingsConfigState {
-  return {
-    ...prev,
-    preferences: { ...prev.preferences, [key]: value },
-  };
-}
 
 export function usePreferenceValue<T extends SettingsValue>(
   key: string,

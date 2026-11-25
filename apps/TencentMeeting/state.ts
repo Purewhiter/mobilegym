@@ -67,7 +67,7 @@ interface MeetingState {
     contacts: ParticipantInfo[];
     scheduledMeetings: ScheduledMeeting[];
     settings: typeof MEETING_CONFIG.settings;
-    // Ephemeral (excluded from persistence)
+    // In-session active/draft meeting state (synced to the device session via localKeys: [])
     activeMeeting: ActiveMeeting | null;
     pendingMeetingConfig: PendingMeetingConfig | null;
     currentScheduledMeeting: ScheduledMeeting | null;
@@ -110,7 +110,7 @@ const initialState: MeetingState = {
     contacts: MEETING_CONFIG.contacts,
     scheduledMeetings: MEETING_CONFIG.scheduledMeetings,
     settings: MEETING_CONFIG.settings,
-    // Ephemeral
+    // In-session active/draft meeting state
     activeMeeting: null,
     pendingMeetingConfig: null,
     currentScheduledMeeting: null,

@@ -12,8 +12,8 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
-import { DeviceClient } from '../../../os/device/DeviceClient';
-import { subscribeDeviceData, useDeviceQuery } from '../../../os/device/deviceStore';
+import { DeviceStaleError } from '../../../os/device/DeviceClient';
+import { runDeviceQuery, subscribeDeviceData, useDeviceQuery } from '../../../os/device/deviceStore';
 import { useRedBookStore } from '../state';
 import type { Note, User } from '../types';
 
@@ -58,14 +58,17 @@ function requestUser(id: string): void {
     userBatchScheduled = false;
     const ids = [...pendingUserIds];
     pendingUserIds.clear();
-    void useRedBookStore.ensureSynced()
-      .then(() => DeviceClient.query<User[]>('redbook', 'usersByIds', { ids }))
+    void runDeviceQuery<User[]>('redbook', 'usersByIds', { ids })
       .then((users) => {
         const found = new Set(users.map(u => u.id));
         for (const missing of ids) if (!found.has(missing)) userCache.set(missing, null);
         primeUsers(users);
       })
-      .catch(err => console.error('[redbook] author fetch failed', err));
+      .catch(err => {
+        if (!(err instanceof DeviceStaleError)) {
+          console.error('[redbook] author fetch failed', err);
+        }
+      });
   });
 }
 

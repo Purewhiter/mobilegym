@@ -119,6 +119,8 @@ function nextLocalId(): string {
 // (apps/Reddit/device); this store mirrors it, so components and
 // `__SIM__.getState().apps.reddit` read the same shape as before. Actions run
 // the matching server command; ids of new records are made here, as before.
+// `createDraft` is intentionally page-only (transient SelectCommunity → Create
+// picker handoff, excluded from `RedditDeviceState` as in the prior `partialize`).
 
 const PAGE_ONLY_KEYS: (keyof RedditState)[] = ['createDraft'];
 

@@ -9,7 +9,7 @@ export type StorageIsolationMode = 'off' | 'tab' | 'load';
  * - "tab": each browser tab gets its own persistent namespace (via sessionStorage),
  *          so opening the site in a new tab always starts from a clean default state.
  * - "load": each page load gets a new namespace (no persistence across reloads).
- * - "off": current behavior (shared localStorage/IndexedDB per origin).
+ * - "off": current behavior (shared localStorage per origin).
  *
  * This file is loaded early (before React). Only depends on TimeService (pure TS, no React).
  */
@@ -176,12 +176,6 @@ export function getStorageNamespace(): string | null {
   return cachedNamespace;
 }
 
-export function makeNamespacedKey(key: string): string {
-  const ns = getStorageNamespace();
-  if (!ns) return key;
-  return `mg:${ns}:${key}`;
-}
-
 const PATCH_MARK = '__MG_LOCALSTORAGE_NS_PATCH__';
 
 /**
@@ -248,11 +242,5 @@ export function installLocalStorageNamespacing(): { mode: StorageIsolationMode; 
   };
 
   return { mode, namespace };
-}
-
-export function getNamespacedIndexedDbName(baseName: string): string {
-  const ns = getStorageNamespace();
-  if (!ns) return baseName;
-  return `mg_${ns}__${baseName}`;
 }
 

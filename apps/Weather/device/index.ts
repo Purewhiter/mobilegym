@@ -288,7 +288,7 @@ function validateAndImportState(raw: unknown): WeatherDeviceState {
 
   if (source.weatherLibrary && typeof source.weatherLibrary === 'object' && !Array.isArray(source.weatherLibrary)) {
     for (const [key, val] of Object.entries(source.weatherLibrary as WeatherLibrary)) {
-      if (val.bundle) {
+      if (val && typeof val === 'object' && val.bundle) {
         importedBundles[key] = {
           updatedAt: 0,
           lonLat: String(val.lonLat ?? ''),

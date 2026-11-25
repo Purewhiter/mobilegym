@@ -1,5 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cachePlaceDetail, getAutocompleteOffline, getPlaceDetailOffline } from '../apps/Map/utils/offlinePlaceStore';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  cachePlaceDetail,
+  getAutocompleteOffline,
+  getPlaceDetailOffline,
+  resetOfflinePlaceCache,
+} from '../apps/Map/utils/offlinePlaceStore';
 
 const libraryId = 'ChIJXf50xoBR8DUREYBJ49m1MRo';
 const uncachedLibraryId = 'ChIJOVhLb4BR8DUR-HefplgvU7I';
@@ -12,14 +17,8 @@ const offlineRouteOptions = {
 
 describe('offline route point autocomplete', () => {
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
-    });
+    resetOfflinePlaceCache();
   });
-
-  afterEach(() => vi.unstubAllGlobals());
 
   it('applies the suggestion limit after dropping places without offline coordinates', async () => {
     const result = await getAutocompleteOffline({ ...offlineRouteOptions, input: '国家图书馆', limit: 1 });

@@ -243,7 +243,12 @@ const commands: AppModule<BilibiliDeviceState>['commands'] = {
   },
   createFavFolder(ctx, [title, description, isPublic], { now }) {
     const user = ctx.state.user;
-    const id = `fav_${now.toString(36)}`;
+    const existingIds = new Set((user.favoritesFolders || []).map(f => f.id));
+    const baseId = `fav_${now.toString(36)}`;
+    let id = baseId;
+    for (let suffix = 2; existingIds.has(id); suffix += 1) {
+      id = `${baseId}_${suffix}`;
+    }
     setUser(ctx, {
       ...user,
       favoritesFolders: [

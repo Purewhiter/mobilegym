@@ -4,7 +4,7 @@ import { SettingsIcon } from './SettingsIcon';
 import { PreferenceItem } from './PreferenceItem';
 import { Toast } from '@/os/components/Toast';
 import { SETTINGS_PAGE_OVERRIDES } from '../data/settingsOverrides';
-import { useBooleanPreference, useStringPreference, useSettingsStore, selectWifiConnectedSsid, selectPagesData, selectPagesLoading, selectPagesError } from '../state';
+import { useBooleanPreference, useStringPreference, useSettingsStore, useWifiConnectedSsid, selectPagesData, selectPagesLoading, selectPagesError } from '../state';
 import { CollapsingToolbar, CollapsingLargeTitle, TOOLBAR_SPACER_HEIGHT } from '../../../os/components/CollapsingToolbar';
 import { useSettingsStrings } from '../res/useSettingsStrings';
 import { ChevronRightIcon } from '../res/icons';
@@ -63,7 +63,7 @@ export const SettingsMainPage: React.FC = () => {
   const mainSections = data?.mainSections ?? null;
   const pages = data?.pages ?? null;
   const [wifiEnabled] = useBooleanPreference('wifi_enable', true);
-  const connectedSsid = useSettingsStore(selectWifiConnectedSsid);
+  const connectedSsid = useWifiConnectedSsid();
   const [bluetoothEnabled] = useBooleanPreference('bluetooth_enable', true);
   const [storedAccountName] = useStringPreference('branded_account', '');
   const accountName = React.useMemo(() => {

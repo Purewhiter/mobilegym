@@ -1,7 +1,8 @@
 /**
- * 离线 POI：查询顺序为 **localStorage 增量（搜索 + 详情）→ 静态 places.json → 在线**（由调用方处理在线）。
+ * 离线 POI：查询顺序为 **单 episode 内存增量（搜索 + 详情）→ 静态 places.json → 在线**（由调用方处理在线）。
  * 与快照中心距离超过 OFFLINE_SNAPSHOT_MAX_M 时不使用离线搜索，避免错误区域结果。
  */
+import { DeviceClient } from '../../../os/device/DeviceClient';
 import { holdBusy } from '../../../os/idle';
 import { getDate as timeGetDate } from '../../../os/TimeService';
 import type { Locale } from '../../../os/locale';
@@ -10,8 +11,6 @@ import { computeOpeningStatusFromPeriods } from './placeUtils';
 
 export const OFFLINE_SNAPSHOT_MAX_M = 200;
 const L2_SEARCH_REUSE_MAX_M = 200;
-
-const LS_SEARCH_KEY = 'map_offline_places';
 
 /** 内部双语文本对，不向外暴露 */
 type BiText = { zh: string; en: string };
@@ -24,7 +23,7 @@ function pickText(field: string | BiText | undefined | null, locale: Locale): st
 
 /**
  * 离线行原始类型：name / formattedAddress / details 内部字段可能是 BiText
- * 这个类型仅用于 JSON 反序列化和 localStorage 缓存，不向消费方暴露 BiText
+ * 这个类型仅用于 JSON 反序列化和单 episode 内存缓存，不向消费方暴露 BiText
  */
 export type OfflinePlaceRow = {
   placeId: string;
@@ -122,53 +121,6 @@ type CachedSearchEntry = {
   results: PlaceSearchResult[];
 };
 
-function isLatLngLike(value: unknown): value is { lat: number; lng: number } {
-  if (!value || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
-  return typeof record.lat === 'number' && typeof record.lng === 'number';
-}
-
-function isPlaceSearchResultLike(value: unknown): value is PlaceSearchResult {
-  if (!value || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.placeId === 'string' &&
-    typeof record.name === 'string' &&
-    typeof record.lat === 'number' &&
-    typeof record.lng === 'number'
-  );
-}
-
-function normalizeCachedSearchEntry(value: unknown): CachedSearchEntry | null {
-  if (!value || typeof value !== 'object') return null;
-  const record = value as Record<string, unknown>;
-  if (!isLatLngLike(record.searchCenter)) return null;
-  if (!Array.isArray(record.results)) return null;
-  const results = record.results.filter(isPlaceSearchResultLike);
-  if (results.length !== record.results.length) return null;
-  return {
-    searchCenter: record.searchCenter,
-    results,
-  };
-}
-
-function normalizeCachedSearches(raw: unknown): Record<string, CachedSearchEntry[]> {
-  if (!raw || typeof raw !== 'object') return {};
-  const searches = raw as Record<string, unknown>;
-  const out: Record<string, CachedSearchEntry[]> = {};
-  for (const [key, value] of Object.entries(searches)) {
-    if (Array.isArray(value)) {
-      out[key] = value
-        .map(normalizeCachedSearchEntry)
-        .filter((entry): entry is CachedSearchEntry => entry !== null);
-      continue;
-    }
-    const entry = normalizeCachedSearchEntry(value);
-    out[key] = entry ? [entry] : [];
-  }
-  return out;
-}
-
 function pickReusableCachedSearch(
   entries: CachedSearchEntry[] | undefined,
   searchCenter: { lat: number; lng: number },
@@ -191,33 +143,25 @@ function pickReusableCachedSearch(
   return best;
 }
 
+let placesL2Cache: { generation: number; data: PlacesL2Cache } = {
+  generation: -1,
+  data: { searches: {} },
+};
+
 function readPlacesL2Cache(): PlacesL2Cache {
-  try {
-    const raw = localStorage.getItem(LS_SEARCH_KEY);
-    if (!raw) return { searches: {} };
-    const p = JSON.parse(raw) as Partial<PlacesL2Cache>;
-    return {
-      searches: normalizeCachedSearches(p.searches),
-      placeDetails: p.placeDetails && typeof p.placeDetails === 'object' ? p.placeDetails : undefined,
-    };
-  } catch {
-    return { searches: {} };
+  const gen = DeviceClient.generation();
+  if (placesL2Cache.generation !== gen) {
+    placesL2Cache = { generation: gen, data: { searches: {} } };
   }
+  return placesL2Cache.data;
 }
 
-function writePlacesL2Cache(cache: PlacesL2Cache) {
-  try {
-    const payload: Record<string, unknown> = { searches: cache.searches };
-    if (cache.placeDetails && Object.keys(cache.placeDetails).length > 0) {
-      payload.placeDetails = cache.placeDetails;
-    }
-    localStorage.setItem(LS_SEARCH_KEY, JSON.stringify(payload));
-  } catch {
-    /* quota */
-  }
+/** Reset the per-episode in-memory POI search/detail cache (also clears automatically on session reset). */
+export function resetOfflinePlaceCache(): void {
+  placesL2Cache = { generation: DeviceClient.generation(), data: { searches: {} } };
 }
 
-/** 在线搜索成功后合并写入缓存 */
+/** 在线搜索成功后合并写入单 episode 内存缓存 */
 export function cachePlaceResults(
   cacheKey: string,
   searchCenter: { lat: number; lng: number } | null | undefined,
@@ -242,16 +186,14 @@ export function cachePlaceResults(
       );
     }),
   ].slice(0, 5);
-  writePlacesL2Cache(prev);
 }
 
-/** 在线拉取详情成功后写入（供下次离线命中） */
+/** 在线拉取详情成功后写入单 episode 内存缓存（供同 episode 离线命中） */
 export function cachePlaceDetail(row: OfflinePlaceRow) {
   if (!row.placeId?.trim()) return;
   if (!row.details || typeof row.details !== 'object') return;
   const prev = readPlacesL2Cache();
-  const placeDetails = { ...prev.placeDetails, [row.placeId]: row };
-  writePlacesL2Cache({ searches: prev.searches, placeDetails });
+  prev.placeDetails = { ...prev.placeDetails, [row.placeId]: row };
 }
 
 /** 将离线行转为 PlaceSearchResult，BiText 在此解析为当前语言，距离始终基于 distanceOrigin。 */
@@ -386,7 +328,7 @@ export async function searchPlacesOffline(
   };
 }
 
-/** 地点详情：localStorage 增量 → 静态快照（不受距离限制） */
+/** 地点详情：单 episode 内存增量 → 静态快照（不受距离限制） */
 export async function getPlaceDetailOffline(placeId: string): Promise<OfflinePlaceRow | null> {
   const l2 = readPlacesL2Cache();
   const fromLs = l2.placeDetails?.[placeId];

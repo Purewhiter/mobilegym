@@ -268,6 +268,15 @@ function setState(ctx: Ctx, patch: Partial<RedBookDeviceState>): void {
   ctx.state = { ...ctx.state, ...patch };
 }
 
+/** Return `base` when unused, else append a monotonic suffix so frozen-clock calls never collide. */
+function uniqueId(base: string, has: (id: string) => boolean): string {
+  if (!has(base)) return base;
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `${base}_${suffix}`;
+    if (!has(candidate)) return candidate;
+  }
+}
+
 const commands: AppModule<RedBookDeviceState>['commands'] = {
   updatePublishDraft(ctx, [updates]) {
     setState(ctx, { publishDraft: { ...ctx.state.publishDraft, ...(updates as object) } });
@@ -291,8 +300,15 @@ const commands: AppModule<RedBookDeviceState>['commands'] = {
   },
   addComment(ctx, [noteId, content, replyToCommentId], { now }) {
     const s = ctx.state;
+    const baseCommentToNote = ctx.catalog.extras.baseCommentToNote as Record<string, string>;
+    const commentId = uniqueId(
+      `c_${now}`,
+      id => Object.prototype.hasOwnProperty.call(s.comments || {}, id)
+        || (s.user.commentIds || []).includes(id)
+        || Boolean(baseCommentToNote[id]),
+    );
     const comment: Comment = {
-      id: `c_${now}`,
+      id: commentId,
       userId: s.user.id,
       username: s.user.name,
       avatar: s.user.avatar,
@@ -329,8 +345,14 @@ const commands: AppModule<RedBookDeviceState>['commands'] = {
   },
   addNote(ctx, [noteData], { now }) {
     const s = ctx.state;
+    const noteId = uniqueId(
+      `note_${now}`,
+      id => Object.prototype.hasOwnProperty.call(s.notes || {}, id)
+        || (s.user.publishedNoteIds || []).includes(id)
+        || Boolean(catalogNote(ctx, id)),
+    );
     const note: Note = {
-      id: `note_${now}`,
+      id: noteId,
       ...(noteData as Pick<Note, 'title' | 'content' | 'images'>),
       authorId: s.user.id,
       likes: 0,
@@ -349,8 +371,12 @@ const commands: AppModule<RedBookDeviceState>['commands'] = {
     const s = ctx.state;
     const chats = [...s.chats];
     const index = chats.findIndex(c => c.userId === toUserId);
+    const msgId = uniqueId(
+      `msg_${now}`,
+      id => s.chats.some(c => (c.messages || []).some(m => m.id === id)),
+    );
     const message: ChatMessage = {
-      id: `msg_${now}`,
+      id: msgId,
       senderId: s.user.id,
       content: content as string,
       timestamp: now,

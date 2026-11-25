@@ -72,11 +72,22 @@ const PAGE_ONLY_KEYS: (keyof BilibiliState)[] = [
   'activeVideoId',
 ];
 
+function deepSet<T extends Record<string, unknown>>(obj: T, path: string, value: string | boolean): T {
+  const keys = path.split('.');
+  if (keys.length === 1) return { ...obj, [keys[0]!]: value } as T;
+  const [head, ...rest] = keys;
+  const next =
+    obj[head!] != null && typeof obj[head!] === 'object' && !Array.isArray(obj[head!])
+      ? (obj[head!] as Record<string, unknown>)
+      : {};
+  return { ...obj, [head!]: deepSet(next, rest.join('.'), value) } as T;
+}
+
 export const useBilibiliStore = createDeviceAppStore<BilibiliState, BilibiliActions>(
   'bilibili',
   initialState,
   { localKeys: PAGE_ONLY_KEYS },
-  ({ command }, set) => {
+  ({ command, optimistic }, set) => {
     const run = (name: string) => async (...args: unknown[]) => {
       await command(name, ...args);
     };
@@ -86,7 +97,20 @@ export const useBilibiliStore = createDeviceAppStore<BilibiliState, BilibiliActi
         const unset = Object.keys(updates).filter((k) => updates[k as keyof BilibiliUser] === undefined);
         await command('updateUser', updates, unset);
       },
-      setSetting: run('setSetting'),
+      setSetting: async (key, value) => {
+        await optimistic(
+          (s: BilibiliState) => ({
+            settings: deepSet(
+              s.settings as unknown as Record<string, unknown>,
+              String(key),
+              value,
+            ) as unknown as BilibiliSettings,
+          }),
+          'setSetting',
+          key,
+          value,
+        );
+      },
       setActiveVideoId: (id) => {
         set({ activeVideoId: id });
       },
