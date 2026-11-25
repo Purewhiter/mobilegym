@@ -68,7 +68,7 @@ bash install.sh
 
 ### 1. Start the environment
 
-Training rollouts hit the simulator at `env_url` (default `https://localhost:4180`). From the MobileGym root:
+Training rollouts hit the simulator at `env_url` (default `http://127.0.0.1:4182`). From the MobileGym root:
 
 > The env may fetch some external resources at runtime. Training works without them; if you need them on a machine without direct
 > internet access, set `env_proxy` in the training config (e.g. `http://127.0.0.1:7890`).
@@ -76,8 +76,8 @@ Training rollouts hit the simulator at `env_url` (default `https://localhost:418
 ```bash
 cd ..                       # mobilegym root
 npm run build
-./scripts/server/start_nginx_gateway.sh        # → https://localhost:4180
-curl -skI https://localhost:4180 | head -1     # expect 200
+./scripts/server/start_nginx_gateway.sh        # → http://127.0.0.1:4182 (local) / https://localhost:4180 (remote)
+curl -sI http://127.0.0.1:4182 | head -1       # expect 200
 # stop with: ./scripts/server/start_nginx_gateway.sh stop
 ```
 
@@ -108,9 +108,8 @@ account. Outputs:
 #### Data sampling knobs
 
 `+sample_n=N` (script arg) controls **dataset diversity** — how many distinct parameter instances
-are generated per task class. `+task_seed=42` makes the sampling reproducible (same seed → same
-instances/params, identical every epoch), and `+sample_templates=true` varies the instruction
-wording per instance.
+are generated per task class, and `+task_seed=42` makes the sampling reproducible (same seed → same
+instances/params, identical every epoch).
 
 > Because each epoch replays the exact same instances, raising `total_epochs` alone re-trains on identical params — use `sample_n` for more data variety instead if need.
 

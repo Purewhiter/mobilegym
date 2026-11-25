@@ -24,7 +24,7 @@ add_mobilegym_to_path()
 import rllm
 from bench_env.agent import AgentConfig as BenchAgentConfig
 from bench_env.agent import get_agent_class
-from bench_env.config import DIFFICULTY_MAX_STEPS
+from bench_env.config import RunnerConfig
 from bench_env.env import EnvPool, RunRecorder
 from bench_env.env.recorder import _safe_json_dump
 from bench_env.llm import LLMClient
@@ -45,7 +45,7 @@ PHYSICAL_SIZE = (1080, 2400)
 
 @dataclass
 class RuntimeConfig:
-    env_url: str = "https://localhost:4180"
+    env_url: str = "http://127.0.0.1:4182"
     env_pool_size: int = 64
     env_isolation: str = "pages"
     env_num_browsers: int = 8
@@ -206,12 +206,11 @@ class AsyncEnvPool:
 
     async def _prewarm_and_requeue(self, env) -> None:
         try:
-            # In the current frontend, app_ids=[] is treated like "all apps" by
-            # waitForData. This prewarms a clean page plus the shared data caches;
-            # the next task still reruns wait_ready with its own app list, but it
-            # can skip the goto because we mark the env fresh. The next episode's
-            # ``task.setup`` resets the stopwatch first, so prewarm timing never
-            # pollutes per-episode metrics.
+            # app_ids=[] prewarms a clean page and system providers without
+            # waiting on every app's data loader; the next task still reruns
+            # wait_ready with its own app list, while skipping the goto because
+            # we mark the env fresh. The next episode's ``task.setup`` resets
+            # the stopwatch first, so prewarm timing never pollutes metrics.
             await env.reset(app_ids=[])
             env._fresh = True
         except Exception:
@@ -242,6 +241,7 @@ class WorkerState:
         self._recorder_key: tuple[str, str, int, int] | None = None
         self._monitor_task: asyncio.Task | None = None
         self._console_handler: logging.Handler | None = None
+        self._env_browser_log_dirs: dict[int, Path] = {}
         self.task_registry: TaskRegistry | None = None
         self._pool_lock = asyncio.Lock()
         self._recorder_lock = asyncio.Lock()
@@ -353,7 +353,18 @@ class WorkerState:
         for name in ("httpx", "httpcore", "uvicorn.access"):
             logging.getLogger(name).setLevel(logging.WARNING)
 
+    def ensure_browser_log_dir(self, env) -> None:
+        if self.run_dir is None:
+            return
+        log_dir = self.run_dir / "browser_logs"
+        env_key = id(env)
+        if self._env_browser_log_dirs.get(env_key) == log_dir:
+            return
+        env.set_browser_log_dir(log_dir)
+        self._env_browser_log_dirs[env_key] = log_dir
+
     def _finish_recorder(self) -> None:
+        self._env_browser_log_dirs.clear()
         if self._monitor_task is not None and not self._monitor_task.done():
             self._monitor_task.cancel()
             self._monitor_task = None
@@ -469,10 +480,12 @@ def load_task_by_id(task_data: dict[str, Any]):
 
 def _resolve_max_steps(task) -> int:
     cfg = get_config()
-    steps = DIFFICULTY_MAX_STEPS.get(getattr(task, "difficulty", None), cfg.max_steps)
-    if cfg.eval_mode == "grounded" and getattr(task, "answer_fields", None):
-        steps += 10
-    return steps
+    return RunnerConfig(
+        agent=cfg.agent_type,
+        model_name="",
+        max_steps=cfg.max_steps,
+        eval_mode=cfg.eval_mode,
+    ).get_max_steps(task)
 
 
 def _build_agent(config: AgentConfig):
@@ -543,8 +556,7 @@ async def mobilegym_flow(task: Task, config: AgentConfig) -> Episode:
     trajectory_dir = None if _state.run_dir is None else _state.run_dir / "trajectory" / _task_id_to_dirname(bench_task.id, trial_id)
 
     try:
-        if _state.run_dir is not None:
-            env.set_browser_log_dir(_state.run_dir / "browser_logs")
+        _state.ensure_browser_log_dir(env)
         env.set_current_task(f"{bench_task.id}_t{trial_id}")
 
         agent = _build_agent(config)

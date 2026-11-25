@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from bench_env.task.base import BaseApp
+
+try:
+    _SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
+except ZoneInfoNotFoundError:
+    _SHANGHAI_TZ = timezone(timedelta(hours=8))
 
 RANKING_PARTITIONS = [
     "全站",
@@ -533,8 +540,7 @@ class Bilibili(BaseApp):
     def author_videos_in_year_month(
         cls, author_name: str, year: int, month: int
     ) -> list[dict[str, Any]]:
-        """作者在指定 (year, month) 内发布的视频。date 字段为 Unix 秒。"""
-        import datetime as _dt
+        """作者在指定 (year, month) 内发布的视频。date 字段为 Unix 秒（按 Asia/Shanghai 解析）。"""
         year_i = int(year)
         month_i = int(month)
         out: list[dict[str, Any]] = []
@@ -543,7 +549,7 @@ class Bilibili(BaseApp):
             if ts is None:
                 continue
             try:
-                dt = _dt.datetime.fromtimestamp(float(ts))
+                dt = datetime.fromtimestamp(float(ts), tz=_SHANGHAI_TZ)
             except (TypeError, ValueError, OSError):
                 continue
             if dt.year == year_i and dt.month == month_i:

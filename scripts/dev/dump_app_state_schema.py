@@ -9,12 +9,10 @@ the Markdown state schema reference.
   - 先运行 `npm run dev` 启动服务
   - 已安装 Python 包 `playwright`，并已执行 `python -m playwright install chromium`（首次）
 
-采样前会 **`await __SIM__.preloadAllAppStores()`**：用与构建时一致的 glob 预加载全部
-`apps/*/state.ts`、`system/*/state.ts`，让各 App 的 Zustand 在 storeRegistry 里注册。
-仅靠 `warmUpAllApps` 时，lazy  chunk 在 headless 里往往来不及在固定等待时间内加载完，
-所以 `getState().apps` 会远少于你在浏览器里手动点开过的 App。
+采样前会 **`await __SIM__.waitForData()`**（当可用时），同步全部设备服务端与 App 数据源，
+让各 App 的状态在 `getState().apps` 中完整可见。
 
-可选 `--warm-ui`：在预加载之后再调用 `warmUpAllApps()`（挂载各 Task，较重）。
+可选 `--warm-ui`：在同步之后再调用 `warmUpAllApps()`（挂载各 Task，较重）。
 
 用法：
     python scripts/dev/dump_app_state_schema.py
@@ -40,23 +38,38 @@ DEFAULT_SETTLE_MS = 1200
 
 # App 显示名称
 APP_DISPLAY_NAMES = {
-    "wechat": "微信",
+    "alipay": "支付宝",
+    "answer_sheet": "答题卡",
     "bilibili": "哔哩哔哩",
-    "x": "X (Twitter)",
-    "redbook": "小红书",
-    "map": "地图",
-    "notes": "备忘录",
-    "qqmusic": "QQ音乐",
-    "wechat_reading": "微信读书",
-    "tencent_meeting": "腾讯会议",
-    "weather": "天气",
-    "calculator": "计算器",
     "browser": "浏览器",
+    "calculator": "计算器",
+    "calculator2": "计算器2",
+    "calendar": "日历",
+    "clock": "时钟",
+    "compass": "指南针",
+    "contacts": "电话",
+    "ebay": "eBay",
+    "file_manager": "文件",
+    "gallery": "相册",
+    "map": "地图",
+    "notes": "笔记",
+    "railway12306": "铁路12306",
+    "redbook": "小红书",
+    "reddit": "Reddit",
+    "settings": "设置",
+    "sms": "短信",
+    "spotify": "Spotify",
+    "tencent_meeting": "腾讯会议",
+    "theme_store": "主题商店",
+    "weather": "天气",
+    "wechat": "微信",
+    "wechat_reading": "微信读书",
+    "x": "X",
 }
 
 
 def fetch_state_from_server(url: str, settle_ms: int, warm_ui: bool) -> Dict[str, Any]:
-    """从运行中的服务获取 __SIM__.getState()（先 preload 全部 state.ts，可选再 warmUp UI）"""
+    """从运行中的服务获取 __SIM__.getState()（先同步全部数据源，可选再 warmUp UI）"""
     print(f"🌐 连接到 {url}...\n")
 
     with sync_playwright() as p:
@@ -68,18 +81,16 @@ def fetch_state_from_server(url: str, settle_ms: int, warm_ui: bool) -> Dict[str
                 "() => window.__SIM__ && typeof window.__SIM__.getState === 'function'",
                 timeout=30_000,
             )
-            page.wait_for_function(
-                "() => typeof window.__SIM__.preloadAllAppStores === 'function'",
-                timeout=10_000,
-            )
 
             n_stores = page.evaluate(
                 """async () => {
-                  await window.__SIM__.preloadAllAppStores();
+                  if (typeof window.__SIM__.waitForData === 'function') {
+                    await window.__SIM__.waitForData();
+                  }
                   return Object.keys(window.__SIM__.getState().apps || {}).length;
                 }"""
             )
-            print(f"📦 已 preloadAllAppStores()，当前 getState().apps 含 {n_stores} 个条目")
+            print(f"📦 已同步 App 数据，当前 getState().apps 含 {n_stores} 个条目")
 
             if warm_ui:
                 n_installed = page.evaluate(
@@ -263,22 +274,24 @@ def generate_markdown(state: Dict[str, Any]) -> str:
     lines.append("console.log(state.apps.wechat.user.settings.privacy);")
     lines.append("```")
     lines.append("")
-    lines.append("### Python (eval_state.py / judger.py)")
+    lines.append("### Python (`bench_env` Task Judge)")
     lines.append("```python")
-    lines.append("def check_task(input):")
-    lines.append('    # input comes from _build_judge_input()')
-    lines.append('    route = input["route"]')
-    lines.append('    apps = input["apps"]')
-    lines.append('    os_state = input["os"]')
+    lines.append("from bench_env.task import JudgeInput, JudgeResult")
+    lines.append("")
+    lines.append("def judge(self, input: JudgeInput) -> JudgeResult:")
+    lines.append("    route = input.route")
+    lines.append("    apps = input.apps")
+    lines.append("    os_state = input.os")
     lines.append("    ")
     lines.append("    # Check the route.")
     lines.append('    if route.get("path") != "/settings":')
-    lines.append("        return False")
+    lines.append('        return JudgeResult(passed=False, reason="Unexpected route")')
     lines.append("    ")
     lines.append("    # Check WeChat user settings.")
     lines.append('    wechat = apps.get("wechat", {})')
     lines.append('    privacy = wechat.get("user", {}).get("settings", {}).get("privacy", {})')
-    lines.append('    return privacy.get("momentsRange") == "最近三天"')
+    lines.append('    passed = privacy.get("momentsRange") == "最近三天"')
+    lines.append('    return JudgeResult(passed=passed, reason="OK" if passed else "Privacy mismatch")')
     lines.append("```")
     lines.append("")
     

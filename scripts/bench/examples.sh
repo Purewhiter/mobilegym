@@ -59,7 +59,7 @@ python -m bench_env.run \
   --suite redbook \
   --parallel 16 --headless --browsers 2 \
   --isolation pages \
-  --env-url https://localhost:4180 \
+  --env-url http://127.0.0.1:4182 \
   --model-base-url http://localhost:8006/v1 \
   --model-name qwen3-vl-4b-10s \
   --agent generic_v2 \
@@ -71,7 +71,7 @@ python -m bench_env.run \
   --split test \
   --parallel 8 --headless --browsers 2 \
   --isolation pages \
-  --env-url https://localhost:4180 \
+  --env-url http://127.0.0.1:4182 \
   --model-base-url "$YUNWU_API_URL" \
   --model-api-key "$YUNWU_API_KEY" \
   --model-name gemini-3.1-pro-preview \
@@ -84,7 +84,7 @@ python -m bench_env.run \
 # Manual redbook suite check.
 python -m bench_env.run \
   --suite redbook \
-  --env-url https://localhost:4180 \
+  --env-url http://127.0.0.1:4182 \
   --agent human \
   --runs-dir runs/new_redbook_human
 
@@ -92,7 +92,7 @@ python -m bench_env.run \
 python -m bench_env.run --rerun runs/new_redbook_human/20260512_215537 \
   --rerun-scope failed \
   --suite redbook \
-  --env-url https://localhost:4180 \
+  --env-url http://127.0.0.1:4182 \
   --agent human
 
 # 6. Large-scale benchmark runs
@@ -101,7 +101,7 @@ python -m bench_env.run \
   --split test \
   --parallel 128 --headless --browsers 16 \
   --isolation pages \
-  --env-url https://localhost:4180 \
+  --env-url http://127.0.0.1:4182 \
   --model-base-url http://localhost:8006/v1 \
   --model-name qwen3-vl-4b-10s \
   --proxy http://127.0.0.1:7890 \
@@ -115,7 +115,7 @@ python -m bench_env.run \
   --split test \
   --parallel 64 --headless --browsers 16 --processes 16 \
   --isolation pages \
-  --env-url https://localhost:4180 \
+  --env-url http://127.0.0.1:4182 \
   --model-base-url http://localhost:8006/v1 \
   --model-name qwen3-vl-4b-10s \
   --proxy http://127.0.0.1:7890 \

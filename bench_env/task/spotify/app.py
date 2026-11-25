@@ -14,9 +14,6 @@ from bench_env.task.base import BaseApp
 from bench_env.task.common_tasks import match_track_duration, match_value
 from bench_env.task.utils import norm, to_simplified
 
-_DEFAULTS_PATH = Path(__file__).resolve().parents[3] / "apps" / "Spotify" / "data" / "defaults.json"
-_DEFAULTS = json.loads(_DEFAULTS_PATH.read_text(encoding="utf-8"))
-
 _SEARCH_RESULTS_PATH = Path(__file__).resolve().parents[3] / "apps" / "Spotify" / "data" / "searchResults.json"
 _SEARCH_RESULTS: dict[str, Any] = json.loads(_SEARCH_RESULTS_PATH.read_text(encoding="utf-8"))
 

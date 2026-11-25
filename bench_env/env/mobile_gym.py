@@ -327,10 +327,6 @@ class MobileGymEnv(BaseMobileEnv):
         # tencent_meeting - 腾讯会议
         "腾讯会议": "tencent_meeting",
         "Tencent Meeting": "tencent_meeting",
-        # qqmusic - QQ音乐
-        "QQ音乐": "qqmusic",
-        "QQMusic": "qqmusic",
-        "QQ Music": "qqmusic",
         # alipay - 支付宝
         "支付宝": "alipay",
         "Alipay": "alipay",
@@ -476,6 +472,7 @@ class MobileGymEnv(BaseMobileEnv):
         self._log_prefix = f"[W{worker_id}]" if worker_id >= 0 else ""
         self._current_task_id: str = ""
         self._browser_logger: Optional[logging.Logger] = None
+        self._browser_log_handler: Optional[logging.FileHandler] = None
         self._fresh = False  # True after start(), skip first reset
 
         # Profiling
@@ -507,25 +504,69 @@ class MobileGymEnv(BaseMobileEnv):
 
     # ==================== Per-worker browser log ====================
 
+    def _close_browser_log_handler(self) -> None:
+        """Detach and close this env's browser FileHandler, if any."""
+        handler = getattr(self, "_browser_log_handler", None)
+        bl = getattr(self, "_browser_logger", None)
+        if handler is not None:
+            if bl is not None:
+                bl.removeHandler(handler)
+            try:
+                handler.close()
+            except Exception:
+                pass
+            self._browser_log_handler = None
+        self._browser_logger = None
+
     def set_browser_log_dir(self, log_dir: str | Path, filename_prefix: str = "") -> None:
-        """Create a per-worker log file capturing ALL browser console output.
+        """Create or reuse a per-worker log file capturing ALL browser console output.
 
         File: ``<log_dir>/<filename_prefix>browser_W<id>.log``
         Each line is prefixed with the current task ID for easy grep.
         ``filename_prefix`` lets MultiProcessRunner shards share a top-level
         directory without colliding on ``browser_W0.log`` etc.
+
+        Repeated calls with the same target path reuse the open ``FileHandler``
+        instead of leaking file descriptors or truncating the active log.
+        Switching to a different directory or prefix closes and removes any
+        existing ``FileHandler`` instances before attaching the new one.
         """
         from pathlib import Path as _Path
         log_dir = _Path(log_dir)
         log_dir.mkdir(parents=True, exist_ok=True)
         wid = self.worker_id if self.worker_id >= 0 else 0
-        log_file = log_dir / f"{filename_prefix}browser_W{wid}.log"
+        log_file = (log_dir / f"{filename_prefix}browser_W{wid}.log").resolve()
         bl = logging.getLogger(f"bench_env.browser.{filename_prefix}W{wid}")
         bl.setLevel(logging.DEBUG)
         bl.propagate = False  # don't pollute shared console.log
+
+        if self._browser_logger is not None and self._browser_logger is not bl:
+            self._close_browser_log_handler()
+
+        reused: Optional[logging.FileHandler] = None
+        for existing in list(bl.handlers):
+            if not isinstance(existing, logging.FileHandler):
+                continue
+            same_path = _Path(existing.baseFilename).resolve() == log_file
+            is_open = existing.stream is not None and not existing.stream.closed
+            if same_path and is_open and reused is None:
+                reused = existing
+                continue
+            bl.removeHandler(existing)
+            try:
+                existing.close()
+            except Exception:
+                pass
+
+        if reused is not None:
+            self._browser_log_handler = reused
+            self._browser_logger = bl
+            return
+
         fh = logging.FileHandler(str(log_file), encoding="utf-8", mode="w")
         fh.setFormatter(logging.Formatter("%(asctime)s | %(message)s", datefmt="%H:%M:%S"))
         bl.addHandler(fh)
+        self._browser_log_handler = fh
         self._browser_logger = bl
 
     def set_current_task(self, task_id: str) -> None:
@@ -722,6 +763,7 @@ class MobileGymEnv(BaseMobileEnv):
             except Exception as e:
                 logger.debug(f"Error closing {name} in MobileGymEnv.close(): {type(e).__name__}: {e}")
         self._pw = self._browser = self._context = self._page = None
+        self._close_browser_log_handler()
 
     async def restart(self) -> "MobileGymEnv":
         """Rebuild context + page on the existing browser for a clean slate.

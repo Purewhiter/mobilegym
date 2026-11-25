@@ -112,21 +112,8 @@
     throw lastError || new Error('Could not save snapshots.');
   }
 
-  function compactRedBookState(redbook) {
-    if (!redbook || typeof redbook !== 'object') return redbook;
-    const compact = { ...redbook };
-    delete compact.entities;
-    delete compact.feedIds;
-    delete compact.userIds;
-    return compact;
-  }
-
   function compactSnapshotState(state) {
-    const compact = cloneJSON(state || {});
-    if (compact.apps?.redbook) {
-      compact.apps.redbook = compactRedBookState(compact.apps.redbook);
-    }
-    return compact;
+    return cloneJSON(state || {});
   }
 
   function compactSnapshotsForStorage(snapshots) {
@@ -180,27 +167,6 @@
     }
     if (snapshot.locationCoords) {
       api.setSimulatedLocation?.(snapshot.locationCoords);
-    }
-  }
-
-  function isHydratedRedBookSnapshot(redbook) {
-    const notesById = redbook?.entities?.notesById;
-    return Boolean(
-      redbook &&
-      notesById &&
-      typeof notesById === 'object' &&
-      Object.keys(notesById).length > 0 &&
-      Array.isArray(redbook.feedIds) &&
-      redbook.feedIds.length > 0,
-    );
-  }
-
-  async function waitForSnapshotData(win) {
-    if (!win.__SIM__?.waitForData) return;
-    try {
-      await win.__SIM__.waitForData(['redbook']);
-    } catch {
-      // 数据加载失败时仍允许保存当前状态；状态栏会提示后续 restore 的实际结果。
     }
   }
 
@@ -421,12 +387,8 @@
         map: { settings: { appDisplay: { language: 'en' } } },
       };
     }
-    // zh-Hans → write explicit Chinese values. Can't use null here:
-    // __SIM__.setState's deepMerge treats null as "no change" (see
-    // os/OSContext.tsx deepMerge), so a null patch can never clear an
-    // existing 'en' override. Each app's resolve*Locale falls back to
-    // 'zh-Hans' for anything that isn't the explicit 'en' / 'en-US'
-    // marker, so writing 'zh' / 'zh-CN' is safe.
+    // zh-Hans → write explicit Chinese values so apps that override OS locale
+    // switch back cleanly from any prior 'en' / 'en-US' setting.
     return {
       alipay: { language: 'zh' },
       bilibili: { settings: { language: 'zh' } },
@@ -439,14 +401,6 @@
     if (!win?.__OS__?.locale?.setLocale || !win?.__SIM__?.setState) return;
     win.__OS__.locale.setLocale(locale);
     await win.__SIM__.setState({ apps: buildLocaleAppPatch(locale) }, { deep: true });
-    // setState marks every patched app in `_benchmarkPatchedApps`, which RedBook
-    // reads at mount to skip its async entity-data load (see RedBookApp.tsx).
-    // The language patch is cosmetic — it shouldn't suppress data loading. Drop
-    // the marker for the four apps we touch so RedBook still hydrates normally.
-    const patched = win.__SIM__._benchmarkPatchedApps;
-    if (patched?.delete) {
-      ['redbook', 'alipay', 'bilibili', 'map'].forEach((id) => patched.delete(id));
-    }
   }
 
   function getSelectedLanguageChoice() {
@@ -468,10 +422,7 @@
     await win.__SIM__.reset();
     writeSnapshots(snapshots);
     refreshSnapshotSelect();
-    // __SIM__.reset() does localStorage.clear() inside the iframe (same-origin
-    // with the parent), which intentionally also wipes our locale key — reset
-    // means reset. The parent page does NOT reload, so the badge/radio still
-    // show the pre-reset choice; resync them to the cleared state.
+    // Resync the parent page's language badge/radio with localStorage after reset.
     updateLanguageUI(readStoredLocale());
   }
 
@@ -510,7 +461,6 @@
     }
     const snapshots = readSnapshots();
     const appsPatch = cloneJSON(snapshot.state?.apps || {});
-    const shouldReloadRedBookData = appsPatch.redbook && !isHydratedRedBookSnapshot(appsPatch.redbook);
     if (win.__SIM__.resetState) {
       await win.__SIM__.resetState();
     }
@@ -520,10 +470,6 @@
       os: snapshot.state?.os || {},
       apps: appsPatch,
     }, { deep: false });
-    if (shouldReloadRedBookData) {
-      win.__SIM__._benchmarkPatchedApps?.delete?.('redbook');
-      await waitForSnapshotData(win);
-    }
     applySnapshotTime(win, snapshot);
     applySnapshotLocation(win, snapshot);
     syncStudioFromState();
@@ -843,10 +789,6 @@
 
   async function applyWeatherNow(win, state) {
     const located = state.apps?.weather?.bundlesByCityId?.located;
-    if (!located?.bundle) {
-      setStudioStatus('Located bundle not loaded yet — open Weather first to populate.', 'warn');
-      return;
-    }
     const conditionKey = $('studio-weather-condition').value;
     const condition = WEATHER_CONDITION_PRESETS[conditionKey] || WEATHER_CONDITION_PRESETS.sunny;
     const temp = String(Math.round(clampNumber($('studio-weather-temp').value, -50, 60, 20)));
@@ -856,33 +798,67 @@
     const aqi = String(aqiNum);
     const aqiMeta = aqiClassify(aqiNum);
 
-    // daily 是数组，deepMerge 把数组当 atomic（整体替换）。要 patch daily[0] 的高低温，
-    // 必须把当前 daily 整体读出 → 替换 daily[0] → 整体写回。
-    const daily = (located.bundle.daily || []).map((day, idx) =>
-      idx === 0 ? { ...day, tempMax: high, tempMin: low } : day,
-    );
+    // daily 是数组，deepMerge 把数组当 atomic（整体替换）。若本地 mirror 尚未加载
+    // located.bundle，优先向设备服务端查询当前物化后的 located entry 以保留其余预报日，
+    // 避免写入空 daily 覆盖服务端目录。
+    let baseDaily = Array.isArray(located?.bundle?.daily) && located.bundle.daily.length
+      ? located.bundle.daily
+      : null;
+    let resolvedLonLat = located?.lonLat;
+    if (!baseDaily && win.__DEVICE__?.query) {
+      const coords = win.__SIM_LOCATION__?.getCoords?.();
+      const currentLonLat = coords && Number.isFinite(coords.longitude) && Number.isFinite(coords.latitude)
+        ? `${coords.longitude},${coords.latitude}`
+        : undefined;
+      try {
+        let entry = await win.__DEVICE__.query(
+          'weather',
+          'entry',
+          currentLonLat ? { cityId: 'located', lonLat: currentLonLat } : { cityId: 'located' },
+        );
+        if (!entry && currentLonLat) {
+          entry = await win.__DEVICE__.query('weather', 'entry', { cityId: 'located' });
+        }
+        if (Array.isArray(entry?.bundle?.daily) && entry.bundle.daily.length) {
+          baseDaily = entry.bundle.daily;
+        }
+        if (!resolvedLonLat && entry?.lonLat) {
+          resolvedLonLat = entry.lonLat;
+        }
+      } catch {
+        // Fall back to patching now + airQuality without clobbering catalog daily.
+      }
+    }
+
+    const bundlePatch = {
+      now: {
+        temp,
+        feelsLike: temp,
+        text: condition.text,
+        icon: condition.icon,
+      },
+      airQuality: {
+        aqi,
+        category: aqiMeta.category,
+        level: aqiMeta.level,
+      },
+    };
+    if (baseDaily) {
+      bundlePatch.daily = baseDaily.map((day, idx) =>
+        idx === 0 ? { ...day, tempMax: high, tempMin: low } : day,
+      );
+    }
+    const locatedPatch = { bundle: bundlePatch };
+    if (!located?.lonLat && resolvedLonLat) {
+      locatedPatch.lonLat = resolvedLonLat;
+    }
 
     await win.__SIM__.setState({
       apps: {
         weather: {
           selectedCityId: 'located',
           bundlesByCityId: {
-            located: {
-              bundle: {
-                now: {
-                  temp,
-                  feelsLike: temp,
-                  text: condition.text,
-                  icon: condition.icon,
-                },
-                daily,
-                airQuality: {
-                  aqi,
-                  category: aqiMeta.category,
-                  level: aqiMeta.level,
-                },
-              },
-            },
+            located: locatedPatch,
           },
         },
       },

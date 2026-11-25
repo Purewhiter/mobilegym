@@ -10,18 +10,21 @@
  *   Pass 1 — Store definitions: finds query-like methods in *Actions interfaces
  *   Pass 2 — Consumer subscriptions: finds useXxxStore(s => s.<getter>) in .tsx files
  *
- * See docs/platform/state-model.md "Store actions: no query-style getters"
+ * See docs/platform/state/model.md "Store actions: no query-style getters"
  *
  * Usage:
- *   node scripts/lint_store_getters.mjs              # scan all apps
- *   node scripts/lint_store_getters.mjs Spotify X    # scan specific apps
- *   node scripts/lint_store_getters.mjs --json       # JSON output
+ *   node scripts/lint_store_getters.mjs                  # scan all apps/ and system/ apps
+ *   node scripts/lint_store_getters.mjs Spotify Settings # scan specific apps
+ *   node scripts/lint_store_getters.mjs --json           # JSON output
  */
 import fs from 'fs';
 import path from 'path';
 
 const WORKSPACE = process.cwd();
-const APPS_DIR = path.join(WORKSPACE, 'apps');
+const APP_ROOTS = [
+  path.join(WORKSPACE, 'apps'),
+  path.join(WORKSPACE, 'system'),
+];
 
 export const QUERY_PREFIXES = ['is', 'get', 'check', 'has'];
 export const SAFE_NAMES = new Set([
@@ -121,35 +124,43 @@ export function findGetterSubscriptions(source, filePath, knownGetters) {
 // ── Main ────────────────────────────────────────────────────────────
 
 function run() {
-  const appDirs = fs.readdirSync(APPS_DIR, { withFileTypes: true })
-    .filter(d => d.isDirectory())
-    .filter(d => appFilters.length === 0 || appFilters.includes(d.name))
-    .map(d => d.name);
+  const appEntries = [];
+  for (const rootDir of APP_ROOTS) {
+    if (!fs.existsSync(rootDir)) continue;
+    const rootName = path.basename(rootDir);
+    for (const d of fs.readdirSync(rootDir, { withFileTypes: true })) {
+      if (!d.isDirectory()) continue;
+      const relDir = `${rootName}/${d.name}`;
+      if (appFilters.length > 0 && !appFilters.includes(d.name) && !appFilters.includes(relDir)) {
+        continue;
+      }
+      appEntries.push({ key: relDir, dir: path.join(rootDir, d.name) });
+    }
+  }
 
   const allStoreIssues = [];
   const allConsumerIssues = [];
-  const appGetters = new Map(); // app -> Set<string>
+  const appGetters = new Map(); // relDir -> Set<string>
 
   // Pass 1
-  for (const app of appDirs) {
-    const stateFile = path.join(APPS_DIR, app, 'state.ts');
+  for (const { key, dir } of appEntries) {
+    const stateFile = path.join(dir, 'state.ts');
     if (!fs.existsSync(stateFile)) continue;
 
     const source = fs.readFileSync(stateFile, 'utf-8');
     const { issues, queryMethods } = findActionsInterfaces(source, path.relative(WORKSPACE, stateFile));
     allStoreIssues.push(...issues);
     if (queryMethods.size > 0) {
-      appGetters.set(app, queryMethods);
+      appGetters.set(key, queryMethods);
     }
   }
 
   // Pass 2: scan each app's consumers using ONLY that app's getters (no cross-app pollution)
-  for (const app of appDirs) {
-    const getters = appGetters.get(app);
+  for (const { key, dir } of appEntries) {
+    const getters = appGetters.get(key);
     if (!getters || getters.size === 0) continue;
 
-    const appDir = path.join(APPS_DIR, app);
-    const tsxFiles = collectFiles(appDir, /\.tsx$/);
+    const tsxFiles = collectFiles(dir, /\.tsx$/);
     for (const f of tsxFiles) {
       const source = fs.readFileSync(f, 'utf-8');
       const issues = findGetterSubscriptions(source, path.relative(WORKSPACE, f), getters);
@@ -186,7 +197,7 @@ function run() {
     }
   }
 
-  console.log(`Found ${totalIssues} issue(s). See docs/platform/state-model.md "Store actions: no query-style getters"`);
+  console.log(`Found ${totalIssues} issue(s). See docs/platform/state/model.md "Store actions: no query-style getters"`);
   process.exit(1);
 }
 
