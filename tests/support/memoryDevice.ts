@@ -52,6 +52,7 @@ export function memoryDeviceClient(modules: AppModule<any>[]) {
         queue = result.catch(() => {});
         return result;
       },
+      getStateReadOnly: (appId: string) => queue.then(() => api.getState(appId)),
     },
     DeviceStaleError: class extends Error {},
   };

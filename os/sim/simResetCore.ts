@@ -38,10 +38,10 @@ export async function resetStateCore(): Promise<void> {
   await deletingSession;
   await initFileSystemWithin(5000);
 
-  // Re-resolve active theme defaults if ThemeService has already loaded its
-  // manifest (matters for no-reload resetState()).
+  // Re-resolve active theme defaults synchronously from the cached manifest
+  // without issuing extra DeviceServer roundtrips on a freshly reset session.
   if (ThemeService.getManifest()) {
-    await ThemeService.init();
+    ThemeService.resetToDefaults();
   }
 
   // resetAllOsStores() wiped volatile derived services (AlarmManager /

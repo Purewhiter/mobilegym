@@ -383,6 +383,28 @@ class ThemeServiceImpl {
     return this.manifestPromise;
   }
 
+  /**
+   * Synchronously re-apply default theme from the already-loaded manifest without
+   * issuing DeviceServer requests (used by `resetStateCore()` right after
+   * resetting the session and OS stores).
+   */
+  resetToDefaults(): void {
+    const manifest = this.manifest;
+    if (!manifest) return;
+    const baseId = this.getBestDefaultThemeId();
+    if (!baseId) {
+      this.active = null;
+      this.currentTheme = null;
+    } else {
+      this.active = buildDefaultActiveConfig(baseId);
+      this.currentTheme = this.getFullThemeEntry(this.active.themeId);
+    }
+    this.appAssetCache.clear();
+    this.appAssetMiss.clear();
+    this.appAssetInFlight.clear();
+    this.emitChange();
+  }
+
   async init(): Promise<void> {
     const [manifest] = await Promise.all([
       this.loadManifest(false),

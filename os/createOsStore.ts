@@ -328,25 +328,35 @@ export function createOsStore<S extends WritableState>(
     return gen;
   };
 
-  const syncNow = (gen: number) =>
-    DeviceClient.exclusive(async (api) => {
-      const current = await api.getState<S>(sessionKey);
-      if (DeviceClient.generation() !== gen) throw new DeviceStaleError();
-      if (current.initialized && current.state && typeof current.state === 'object') {
-        return { adopted: true as const, state: current.state, seededWrites: 0, seededEpoch: writeEpoch };
-      }
-      // Uninitialized session: only seed if local writes have occurred; untouched
-      // stores stay at defaults without wasting a PUT on every fresh boot.
-      if (!dirty && unsavedWrites.length === 0) {
-        return { adopted: false as const, seeded: false as const, seededWrites: 0, seededEpoch: writeEpoch };
-      }
-      const snapshot = cloneState(stripStateFunctions(baseStore.getState()));
-      const seededWrites = unsavedWrites.length;
-      const seededEpoch = writeEpoch;
-      await api.putState(sessionKey, snapshot);
-      if (DeviceClient.generation() !== gen) throw new DeviceStaleError();
-      return { adopted: false as const, seeded: true as const, seededWrites, seededEpoch };
-    }, gen).then((outcome) => {
+  const syncNow = (gen: number) => {
+    const readOrSeed =
+      !dirty && unsavedWrites.length === 0 && typeof DeviceClient.getStateReadOnly === 'function'
+        ? DeviceClient.getStateReadOnly<S>(sessionKey, gen).then((current) => {
+            if (DeviceClient.generation() !== gen) throw new DeviceStaleError();
+            if (current.initialized && current.state && typeof current.state === 'object') {
+              return { adopted: true as const, state: current.state, seededWrites: 0, seededEpoch: writeEpoch };
+            }
+            return { adopted: false as const, seeded: false as const, seededWrites: 0, seededEpoch: writeEpoch };
+          })
+        : DeviceClient.exclusive(async (api) => {
+            const current = await api.getState<S>(sessionKey);
+            if (DeviceClient.generation() !== gen) throw new DeviceStaleError();
+            if (current.initialized && current.state && typeof current.state === 'object') {
+              return { adopted: true as const, state: current.state, seededWrites: 0, seededEpoch: writeEpoch };
+            }
+            // Uninitialized session: only seed if local writes have occurred; untouched
+            // stores stay at defaults without wasting a PUT on every fresh boot.
+            if (!dirty && unsavedWrites.length === 0) {
+              return { adopted: false as const, seeded: false as const, seededWrites: 0, seededEpoch: writeEpoch };
+            }
+            const snapshot = cloneState(stripStateFunctions(baseStore.getState()));
+            const seededWrites = unsavedWrites.length;
+            const seededEpoch = writeEpoch;
+            await api.putState(sessionKey, snapshot);
+            if (DeviceClient.generation() !== gen) throw new DeviceStaleError();
+            return { adopted: false as const, seeded: true as const, seededWrites, seededEpoch };
+          }, gen);
+    return readOrSeed.then((outcome) => {
       if (DeviceClient.generation() !== gen) return;
       completedSyncGen = gen;
       if (outcome.adopted) {
@@ -376,6 +386,7 @@ export function createOsStore<S extends WritableState>(
         }
       }
     });
+  };
 
   async function ensureSynced(force = false): Promise<void> {
     const gen = syncGenState();

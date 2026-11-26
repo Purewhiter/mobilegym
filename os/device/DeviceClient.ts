@@ -259,6 +259,11 @@ export const DeviceClient = {
     return DeviceClient.exclusive(api => api.getState<S>(appId, options));
   },
 
+  /** Read-only state fetch: waits for earlier writes, then runs in parallel with other reads. */
+  getStateReadOnly<S>(appId: string, origin?: number, options?: { mirror?: boolean }): Promise<DeviceStateResponse<S>> {
+    return enqueue((sid, signal) => sessionApi(sid, signal).getState<S>(appId, options), origin, true);
+  },
+
   putState<S>(appId: string, state: S): Promise<{ version: number; state: S }> {
     return DeviceClient.exclusive(api => api.putState(appId, state));
   },
