@@ -337,7 +337,11 @@ describe('Map DeviceServer catalog, offline stores, ActivityRouteHost & cleanup'
       searchHistory: [{ id: 'h1', kind: 'query', text: '咖啡馆' }],
       settings: { locationPrivacy: { saveRecentSearches: true } },
     };
-    const exported = server.importState(session, 'map', validState);
+    const exported = server.importState(session, 'map', {
+      ...validState,
+      currentView: { type: 'explore' },
+      _temp: { ignored: true },
+    });
     expect(exported).toEqual(validState);
 
     server.runCommand(session, 'map', '__replace', [{ ...validState, searchHistory: [] }], { now: 1000 });
@@ -347,7 +351,6 @@ describe('Map DeviceServer catalog, offline stores, ActivityRouteHost & cleanup'
       null,
       [],
       { unknown: 1 },
-      { currentView: {} },
       { user: [] },
       { searchHistory: {} },
       { settings: null },

@@ -126,7 +126,10 @@ describe('heavy static asset offload to mobilegym-data', () => {
       chatThreads: {},
       chatReplies: {},
       settings: {},
+      createDraft: { selectedCommunity: null, selectedFlairs: [] },
     });
+    const afterImport = server.exportState(session, 'reddit') as Record<string, unknown>;
+    expect('createDraft' in afterImport).toBe(false);
 
     const feed = server.runQuery(session, 'reddit', 'feedPage', { offset: 0, limit: 5 }) as {
       posts: Array<{ authorAvatar?: string; subredditIcon?: string }>;

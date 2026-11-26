@@ -28,7 +28,8 @@ export const SPOTIFY_STATE_KEYS = [
   'likedSongs', 'followedArtists', 'customPlaylists', 'playHistory', 'settings', 'searchHistory',
 ] as const satisfies readonly (keyof SpotifyDeviceState)[];
 
-const ALLOWED_SPOTIFY_KEYS = new Set<string>(SPOTIFY_STATE_KEYS);
+const IGNORED_SPOTIFY_PAGE_KEYS = ['_temp', 'pendingPlaylistTrack'] as const;
+const ALLOWED_SPOTIFY_KEYS = new Set<string>([...SPOTIFY_STATE_KEYS, ...IGNORED_SPOTIFY_PAGE_KEYS]);
 const ARRAY_STATE_KEYS = [
   'accounts', 'queue', 'recentPlays', 'likedSongs', 'followedArtists', 'customPlaylists', 'playHistory', 'searchHistory',
 ] as const;

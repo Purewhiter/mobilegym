@@ -80,9 +80,18 @@ pack_archive() {
   local dest="$1"
   shift
   local items=("$@")
+  local tar_extra=()
+  # Strip macOS bsdtar xattr/AppleDouble headers so Linux GNU tar extracts cleanly without warnings.
+  if tar --help 2>&1 | grep -q -- '--no-xattrs'; then
+    tar_extra+=(--no-xattrs)
+  fi
+  if tar --help 2>&1 | grep -q -- '--no-mac-metadata'; then
+    tar_extra+=(--no-mac-metadata)
+  fi
   echo "==> Packing $(basename "${dest}")..."
   if command -v pigz >/dev/null 2>&1; then
     COPYFILE_DISABLE=1 tar -C "${DATA_PARENT}" \
+      "${tar_extra[@]}" \
       --exclude='.DS_Store' \
       --exclude='._*' \
       --exclude='*.sqlite' \
@@ -90,6 +99,7 @@ pack_archive() {
       -cf - "${items[@]}" | pigz -6 > "${dest}"
   else
     COPYFILE_DISABLE=1 tar -C "${DATA_PARENT}" \
+      "${tar_extra[@]}" \
       --exclude='.DS_Store' \
       --exclude='._*' \
       --exclude='*.sqlite' \

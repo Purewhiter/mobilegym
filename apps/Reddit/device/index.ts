@@ -52,7 +52,8 @@ export const REDDIT_STATE_KEYS = [
   'user', 'posts', 'comments', 'chatThreads', 'chatReplies', 'settings',
 ] as const satisfies readonly (keyof RedditDeviceState)[];
 
-const ALLOWED_REDDIT_STATE_KEYS = new Set<string>(REDDIT_STATE_KEYS);
+const IGNORED_REDDIT_PAGE_KEYS = ['createDraft', '_temp'] as const;
+const ALLOWED_REDDIT_STATE_KEYS = new Set<string>([...REDDIT_STATE_KEYS, ...IGNORED_REDDIT_PAGE_KEYS]);
 
 const DEFAULT_USERNAME = 'Embarrassed_Fee8630';
 

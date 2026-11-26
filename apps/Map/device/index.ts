@@ -25,7 +25,8 @@ export interface MapDeviceState {
 }
 
 export const MAP_STATE_KEYS = ['user', 'searchHistory', 'settings'] as const satisfies readonly (keyof MapDeviceState)[];
-const ALLOWED_MAP_KEYS = new Set<string>(MAP_STATE_KEYS);
+const IGNORED_MAP_PAGE_KEYS = ['_temp', 'currentLocation', 'currentView'] as const;
+const ALLOWED_MAP_KEYS = new Set<string>([...MAP_STATE_KEYS, ...IGNORED_MAP_PAGE_KEYS]);
 
 export const OFFLINE_SNAPSHOT_MAX_M = 200;
 const NEAR_POI_MATCH_M = 50;

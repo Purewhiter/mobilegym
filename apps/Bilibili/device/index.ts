@@ -34,7 +34,8 @@ export interface BilibiliDeviceState {
 type Ctx = AppContext<BilibiliDeviceState>;
 
 export const BILIBILI_STATE_KEYS = ['user', 'settings'] as const satisfies readonly (keyof BilibiliDeviceState)[];
-const ALLOWED_BILIBILI_KEYS = new Set<string>(BILIBILI_STATE_KEYS);
+const IGNORED_BILIBILI_PAGE_KEYS = ['activeVideoId', '_temp', 'homeTabs', 'recommendedUp', 'shopItems'] as const;
+const ALLOWED_BILIBILI_KEYS = new Set<string>([...BILIBILI_STATE_KEYS, ...IGNORED_BILIBILI_PAGE_KEYS]);
 
 const normName = (value: unknown): string => String(value ?? '').trim().toLowerCase().replace(/ /g, '');
 
