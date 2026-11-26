@@ -300,7 +300,9 @@ class ParallelRunner(BaseRunner):
                         # Step 1: Setup only (sample params)
                         try:
                             eval_mode = getattr(self.evaluator, "eval_mode", "grounded")
-                            initial_obs, params = await Controller.setup(env, task, eval_mode=eval_mode)
+                            initial_obs, params = await Controller.setup(
+                                env, task, eval_mode=eval_mode, agent=agent, trial_id=trial_id
+                            )
                         except Exception as e:
                             # Setup failed - ensure teardown is called
                             try:

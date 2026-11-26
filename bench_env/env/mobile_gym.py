@@ -28,6 +28,146 @@ logger = get_logger(__name__)
 # Seed of the per-episode settle jitter (fixed mode).
 _SETTLE_JITTER_SEED = 0
 
+# OS state subtrees accepted by __SIM__.setState (os/simState.ts:applyOsStatePatchWithRollback).
+_WRITABLE_OS_KEYS: tuple[str, ...] = (
+    "settings",
+    "hardware",
+    "permissions",
+    "preferences",
+    "build",
+    "telephony",
+    "providers",
+)
+
+_PAINT_IDLE_BARRIER_JS = """async ({quietMs, timeoutMs}) => {
+    const deadline = Date.now() + Math.max(0, timeoutMs);
+    const remain = () => Math.max(0, deadline - Date.now());
+    const waitBounded = (p, ms) => Promise.race([
+        Promise.resolve(p),
+        new Promise((r) => setTimeout(r, Math.max(0, ms))),
+    ]);
+    if (typeof window.__DEVICE__?.whenIdle === 'function') {
+        await waitBounded(window.__DEVICE__.whenIdle(), remain());
+    }
+    if (typeof window.__SIM__?.waitForIdle !== 'function') {
+        return {usedBarrier: false, idle: null};
+    }
+    const idle = await window.__SIM__.waitForIdle({
+        quietMs,
+        timeoutMs: Math.max(100, remain()),
+    });
+    const nextFrame = () => new Promise((resolve) => {
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => resolve());
+        }
+        setTimeout(resolve, 50);
+    });
+    await nextFrame();
+    await nextFrame();
+    return {usedBarrier: true, idle};
+}"""
+
+
+def _hash_fs_state(fs_state: dict[str, Any]) -> str:
+    """Stable SHA-256 fingerprint of an exported device FS snapshot."""
+    raw = json_mod.dumps(fs_state, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _fs_snapshot_has_mutations(fs_state: dict[str, Any]) -> bool:
+    """Heuristic fallback when no baseline FS fingerprint was captured at reset."""
+    if fs_state.get("blobs"):
+        return True
+    nodes = fs_state.get("nodes")
+    if isinstance(nodes, dict):
+        nodes = list(nodes.values())
+    if not isinstance(nodes, list):
+        return False
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        content = node.get("content")
+        if isinstance(content, dict) and "blob" in content:
+            return True
+        node_id = str(node.get("id") or "")
+        if node.get("type") == "file" and not node_id.startswith("seed_"):
+            return True
+    return False
+
+
+def build_initial_state_patch(
+    recorded_state: dict[str, Any],
+    current_state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a minimal writable ``__SIM__.setState`` patch to restore *recorded_state*.
+
+    Filters ``os`` down to writable subtrees accepted by ``applyOsStatePatchWithRollback``
+    and skips apps/subtrees already identical to *current_state* (and unknown apps not
+    present in a populated *current_state* registry).
+    """
+    if not isinstance(recorded_state, dict):
+        return {}
+
+    current_os = (current_state or {}).get("os") if isinstance(current_state, dict) else None
+    current_os = current_os if isinstance(current_os, dict) else {}
+    current_apps = (current_state or {}).get("apps") if isinstance(current_state, dict) else None
+    current_apps = current_apps if isinstance(current_apps, dict) else {}
+
+    patch: dict[str, Any] = {}
+
+    recorded_os = recorded_state.get("os")
+    if isinstance(recorded_os, dict):
+        os_patch: dict[str, Any] = {}
+        for key in _WRITABLE_OS_KEYS:
+            if key not in recorded_os or recorded_os[key] is None:
+                continue
+            if not current_os or recorded_os[key] != current_os.get(key):
+                os_patch[key] = recorded_os[key]
+        if os_patch:
+            patch["os"] = os_patch
+
+    recorded_apps = recorded_state.get("apps")
+    if isinstance(recorded_apps, dict):
+        apps_patch: dict[str, Any] = {}
+        for app_id, app_state in recorded_apps.items():
+            if not isinstance(app_state, dict):
+                continue
+            if current_apps and app_id not in current_apps:
+                logger.warning(
+                    "restore_initial_state: skipping app '%s' not present in current simulator state",
+                    app_id,
+                )
+                continue
+            if current_apps and app_state == current_apps.get(app_id):
+                continue
+            apps_patch[app_id] = app_state
+        if apps_patch:
+            patch["apps"] = apps_patch
+
+    return patch
+
+
+def _resolve_random_seed(
+    *,
+    env_seed: Optional[int],
+    task_id: str,
+    seed: Union[None, int, str] = None,
+) -> int:
+    """Resolve an episode seed into a 32-bit unsigned integer for ``RandomService``."""
+    if seed is not None:
+        if isinstance(seed, int) and not isinstance(seed, bool):
+            return seed & 0xFFFFFFFF
+        if isinstance(seed, str):
+            text = seed.strip()
+            if text.isdigit():
+                return int(text) & 0xFFFFFFFF
+            if text:
+                digest = hashlib.sha256(text.encode("utf-8")).digest()
+                return int.from_bytes(digest[:4], "big")
+    base = env_seed if env_seed is not None else 0
+    digest = hashlib.sha256(f"{base}|{task_id}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "big")
+
 
 def _decode_compressed_state(data: str) -> dict:
     return json_mod.loads(gzip.decompress(base64.b64decode(data)))
@@ -428,6 +568,7 @@ class MobileGymEnv(BaseMobileEnv):
         self._episode_sim_time: Union[None, str, int] = None
         # Simulated time the page booted at in this episode (__SIM_TIME__.getBootTime).
         self.sim_boot_time: Optional[int] = None
+        self._baseline_fs_fingerprint: Optional[str] = None
         self.last_idle: Optional[dict] = None
         self.capture_screenshots = capture_screenshots
         self.verbose = verbose
@@ -873,23 +1014,24 @@ class MobileGymEnv(BaseMobileEnv):
 
     # ==================== Environment Interface ====================
 
-    async def apply_random_seed(self, task_id: str) -> int:
+    async def apply_random_seed(self, task_id: str, *, seed: Union[None, int, str] = None) -> int:
         """Seed the page's in-app randomness (os/RandomService.ts) for this episode.
 
         The episode seed is derived from the base seed (``env_seed``: --env-seed,
-        else --sample-seed, else 0) and the task id, so every episode of a run is
-        reproducible on its own and different tasks do not share draws. Call it
+        else --sample-seed, else 0) and the task id, unless an explicit *seed*
+        (e.g. from a recorded ``scenario_snapshot.json``) is supplied. Call it
         right after ``reset()``: reset clears the previous seed.
         """
-        base = self.env_seed if self.env_seed is not None else 0
-        digest = hashlib.sha256(f"{base}|{task_id}".encode("utf-8")).digest()
-        seed = int.from_bytes(digest[:4], "big")
-        await self.page.evaluate("(s) => window.__SIM__?.setRandomSeed?.(s)", seed)
-        self.random_seed = seed
-        return seed
+        resolved = _resolve_random_seed(env_seed=self.env_seed, task_id=task_id, seed=seed)
+        await self.page.evaluate("(s) => window.__SIM__?.setRandomSeed?.(s)", resolved)
+        self.random_seed = resolved
+        return resolved
 
-    def begin_episode(self, task_id: str) -> None:
+    def begin_episode(self, task_id: str, *, sim_time: Union[None, str, int] = None) -> None:
         """Pick the simulated time the next ``reset()`` boots the page at (``sim_time``)."""
+        if sim_time is not None:
+            self._episode_sim_time = sim_time
+            return
         st = self.sim_time
         self._episode_sim_time = st.get(task_id) if isinstance(st, dict) else st
 
@@ -992,21 +1134,54 @@ class MobileGymEnv(BaseMobileEnv):
             info={}
         )
 
+    async def _wait_paint_idle(
+        self,
+        *,
+        quiet_ms: int = 50,
+        timeout_ms: int = 3000,
+        fallback_sleep_s: float = 0.1,
+        what: str = "wait_idle",
+    ) -> Optional[dict]:
+        """Wait for device idle + ``__SIM__.waitForIdle()`` + 2× rAF paint settlement.
+
+        Bounded by *timeout_ms* (plus Python evaluate deadline) so it can never
+        hang indefinitely. Falls back to *fallback_sleep_s* ONLY if
+        ``__SIM__.waitForIdle`` is unavailable on the page.
+        """
+        bounded_timeout_ms = max(100, int(timeout_ms))
+        res = await self._evaluate(
+            _PAINT_IDLE_BARRIER_JS,
+            {"quietMs": quiet_ms, "timeoutMs": bounded_timeout_ms},
+            timeout_s=max(5.0, bounded_timeout_ms / 1000.0 + 5.0),
+            what=what,
+        )
+        if isinstance(res, dict) and res.get("usedBarrier"):
+            idle = res.get("idle")
+            if isinstance(idle, dict):
+                self.last_idle = idle
+            return idle if isinstance(idle, dict) else {"idle": True}
+        if fallback_sleep_s > 0:
+            await asyncio.sleep(fallback_sleep_s)
+        return None
+
     async def _settle(self) -> None:
         """Wait until the screen reflects the last action.
 
         ``fixed``: sleep ``delay_after_action`` with jitter (seeded per episode,
         see ``reset``). ``idle``: wait for
         the page's idle signal (requests, gesture timers, animations, images,
-        DOM quiet), capped at ``2 * delay_after_action`` (at least 1 s); falls
-        back to the fixed sleep on pages without ``__SIM__.waitForIdle``.
+        DOM quiet) plus 2× paint frames, capped at ``2 * delay_after_action``
+        (at least 1 s); falls back to the fixed sleep on pages without
+        ``__SIM__.waitForIdle``.
         """
         if self.settle == "idle":
             timeout_ms = int(max(1.0, 2 * self.delay_after_action) * 1000)
             try:
-                self.last_idle = await self.page.evaluate(
-                    "(o) => window.__SIM__?.waitForIdle ? window.__SIM__.waitForIdle(o) : null",
-                    {"timeoutMs": timeout_ms},
+                self.last_idle = await self._wait_paint_idle(
+                    quiet_ms=100,
+                    timeout_ms=timeout_ms,
+                    fallback_sleep_s=0.0,
+                    what="_settle",
                 )
             except Exception as e:
                 logger.debug(f"waitForIdle failed: {type(e).__name__}: {e}")
@@ -1071,15 +1246,94 @@ class MobileGymEnv(BaseMobileEnv):
 
     async def wait_idle(self, *, quiet_ms: int = 50, timeout_ms: int = 3000) -> None:
         """Wait for pending device requests and visible UI updates to settle."""
-        await self._evaluate(
-            """async ({quietMs, timeoutMs}) => {
-                await window.__DEVICE__?.whenIdle?.();
-                await window.__SIM__?.waitForIdle?.({quietMs, timeoutMs});
-            }""",
-            {"quietMs": quiet_ms, "timeoutMs": timeout_ms},
-            timeout_s=max(10.0, timeout_ms / 1000.0 + 5.0),
+        await self._wait_paint_idle(
+            quiet_ms=quiet_ms,
+            timeout_ms=timeout_ms,
+            fallback_sleep_s=0.1,
             what="wait_idle",
         )
+
+    async def _fetch_device_fs(self, *, timeout_s: float = 15.0) -> Optional[dict[str, Any]]:
+        """Read the current session's full FS snapshot (nodes + timeZone + blobs) via DeviceClient."""
+        result = await self._evaluate(
+            """async () => {
+                if (typeof window.__DEVICE__?.getState !== 'function') return null;
+                await window.__DEVICE__?.whenIdle?.();
+                const resp = await window.__DEVICE__.getState('fs');
+                if (!resp?.initialized || !resp.state || typeof resp.state !== 'object') return null;
+                return resp.state;
+            }""",
+            timeout_s=timeout_s,
+            what="export_device_fs",
+        )
+        return result if isinstance(result, dict) else None
+
+    async def export_device_fs(
+        self,
+        *,
+        only_if_modified: bool = False,
+        timeout_s: float = 15.0,
+    ) -> Optional[dict[str, Any]]:
+        """Export the session's virtual filesystem snapshot (nodes, timeZone, and blobs).
+
+        When *only_if_modified* is True, returns ``None`` if the filesystem still
+        matches the clean post-reset baseline so untouched episodes do not bloat
+        recordings.
+        """
+        fs_state = await self._fetch_device_fs(timeout_s=timeout_s)
+        if fs_state is None:
+            return None
+        if only_if_modified:
+            has_blobs = bool(fs_state.get("blobs"))
+            if self._baseline_fs_fingerprint is not None:
+                if not has_blobs and _hash_fs_state(fs_state) == self._baseline_fs_fingerprint:
+                    return None
+            elif not _fs_snapshot_has_mutations(fs_state):
+                return None
+        return fs_state
+
+    async def import_device_fs(
+        self,
+        fs_snapshot: dict[str, Any],
+        *,
+        app_ids: list[str] | None = None,
+        timeout_ms: int = 60000,
+    ) -> None:
+        """Restore an exported device filesystem snapshot (tree + blobs) into this session.
+
+        Writes ``fs_snapshot`` to ``/__device/sessions/:sid/apps/fs/state`` and
+        reloads the page on the same device session so the in-page
+        ``FileSystemService`` mirror adopts the restored tree and blob URLs.
+        """
+        res = await self._evaluate(
+            """async (snapshot) => {
+                if (typeof window.__DEVICE__?.putState !== 'function') {
+                    return {ok: false, error: '__DEVICE__.putState unavailable'};
+                }
+                await window.__DEVICE__.putState('fs', snapshot);
+                await window.__DEVICE__?.whenIdle?.();
+                return {ok: true};
+            }""",
+            fs_snapshot,
+            timeout_s=max(15.0, timeout_ms / 1000.0),
+            what="import_device_fs",
+        )
+        if not isinstance(res, dict) or not res.get("ok"):
+            err = res.get("error", "unknown") if isinstance(res, dict) else str(res)
+            raise RuntimeError(f"import_device_fs failed: {err}")
+        # Reload without resetState() so sessionStorage keeps the same device session
+        # and FileSystemService.initFileSystem() adopts the restored tree + blobs.
+        await self.page.goto(self._page_url(), wait_until="load", timeout=timeout_ms)
+        await self._wait_ready(timeout_ms=timeout_ms, app_ids=app_ids)
+        await self._read_boot_time(capture_fs_baseline=False)
+
+    async def restore_initial_state(self, initial_state: dict[str, Any]) -> dict[str, Any]:
+        """Restore a recorded ``initial_state`` snapshot onto the fresh simulator session."""
+        current_state = await self.get_state()
+        patch = build_initial_state_patch(initial_state, current_state)
+        if patch:
+            await self.set_state(patch, deep=False, reload=False)
+        return patch
 
     async def set_state(self, patch: dict, *, deep: bool = True, reload: bool = False) -> None:
         """
@@ -1128,49 +1382,86 @@ class MobileGymEnv(BaseMobileEnv):
         Args:
             app_name: App name (supports Chinese names, auto-mapped to appId)
             timeout_ms: Timeout for waiting app to open
-            wait_stable: If True, wait for page to stabilize after opening (for task setup)
+            wait_stable: If True, wait for simulator idle + paint barrier after opening
         """
         await self._open_app(app_name, timeout_ms)
 
         if wait_stable:
-            # Wait for page to stabilize (domcontentloaded + short delay)
             try:
                 await self.page.wait_for_load_state("domcontentloaded", timeout=5000)
             except Exception as e:
                 logger.debug(f"wait_for_load_state('domcontentloaded') timed out or failed: {type(e).__name__}")
-            # Additional delay for UI animations/rendering
-            await asyncio.sleep(0.3)
+            await self._wait_paint_idle(
+                quiet_ms=50,
+                timeout_ms=min(max(1000, timeout_ms), 5000),
+                fallback_sleep_s=0.15,
+                what=f"open_app({app_name}).wait_stable",
+            )
 
     async def warm_apps(self, app_ids: list[str], settle_ms: int = 300) -> None:
         """Open each app to trigger React mounting, then return to home.
 
-        Runs the entire open→wait→home loop inside a single browser evaluate
-        to eliminate per-app CDP round-trips. Each app is opened sequentially
-        in the browser (single-threaded JS) with a settle delay between them.
+        Runs the entire open→barrier→home loop inside a single browser evaluate
+        to eliminate per-app CDP round-trips. Each step waits on the simulator
+        idle + 2× rAF paint barrier, falling back to ``settle_ms`` only when
+        ``__SIM__.waitForIdle`` is unavailable.
         """
-        await self._evaluate(
-            """async ({appIds, settleMs}) => {
+        per_app_timeout_ms = max(1500, min(5000, settle_ms * 10))
+        res = await self._evaluate(
+            """async ({appIds, settleMs, perAppTimeoutMs}) => {
                 // Pre-import state.ts modules for involved apps so their
                 // Zustand stores are registered in storeRegistry before
-                // React.lazy chunk loading completes.  After a page reload
-                // stores are lazily created — the per-app settle window
-                // may be too short, leaving stores missing from snapshots.
+                // React.lazy chunk loading completes.
                 try { await window.__SIM__?.preloadAppStores?.(appIds); } catch {}
 
                 const os = window.__OS__;
-                if (!os?.openApp) return;
+                if (!os?.openApp) return {usedBarrier: false};
+
+                const nextFrame = () => new Promise((resolve) => {
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(() => resolve());
+                    }
+                    setTimeout(resolve, 50);
+                });
+
+                const settleOne = async () => {
+                    const deadline = Date.now() + perAppTimeoutMs;
+                    const remain = () => Math.max(0, deadline - Date.now());
+                    if (typeof window.__DEVICE__?.whenIdle === 'function') {
+                        await Promise.race([
+                            Promise.resolve(window.__DEVICE__.whenIdle()),
+                            new Promise((r) => setTimeout(r, remain())),
+                        ]);
+                    }
+                    if (typeof window.__SIM__?.waitForIdle === 'function') {
+                        await window.__SIM__.waitForIdle({
+                            quietMs: 50,
+                            timeoutMs: Math.max(100, remain()),
+                        });
+                        await nextFrame();
+                        await nextFrame();
+                        return true;
+                    }
+                    await new Promise((r) => setTimeout(r, settleMs));
+                    return false;
+                };
+
+                let usedBarrier = true;
                 for (const id of appIds) {
                     os.openApp(id);
-                    await new Promise(r => setTimeout(r, settleMs));
+                    const ok = await settleOne();
+                    usedBarrier = usedBarrier && ok;
                 }
                 os.goHome?.();
+                const homeOk = await settleOne();
+                return {usedBarrier: usedBarrier && homeOk};
             }""",
-            {"appIds": app_ids, "settleMs": settle_ms},
-            timeout_s=30 + len(app_ids) * settle_ms / 1000,
+            {"appIds": app_ids, "settleMs": settle_ms, "perAppTimeoutMs": per_app_timeout_ms},
+            timeout_s=max(30.0, (len(app_ids) + 1) * (per_app_timeout_ms / 1000.0) + 10.0),
             what="warm_apps",
         )
-        # One final Python-side settle for the home screen
-        await asyncio.sleep(0.3)
+        if not (isinstance(res, dict) and res.get("usedBarrier")):
+            await asyncio.sleep(min(0.3, max(0.05, settle_ms / 1000.0)))
 
     async def get_observation(self) -> Observation:
         """Public observation API (avoid calling private _get_observation)."""
@@ -1179,7 +1470,12 @@ class MobileGymEnv(BaseMobileEnv):
     async def go_home(self) -> None:
         """Return to the home screen. Used by crossapp task setup after warming up apps."""
         await self._home()
-        await asyncio.sleep(0.3)
+        await self._wait_paint_idle(
+            quiet_ms=50,
+            timeout_ms=3000,
+            fallback_sleep_s=0.15,
+            what="go_home",
+        )
 
     @property
     def agent_message(self) -> Optional[str]:
@@ -1453,12 +1749,19 @@ class MobileGymEnv(BaseMobileEnv):
                 f"{self._log_prefix}[page#{self._page_seq}] _open_app('{app_id}') failed: {type(e).__name__}: {e}"
             ) from e
 
-    async def _read_boot_time(self) -> None:
+    async def _read_boot_time(self, *, capture_fs_baseline: bool = True) -> None:
         try:
             value = await self.page.evaluate("() => window.__SIM_TIME__?.getBootTime?.() ?? null")
         except Exception:
             value = None
         self.sim_boot_time = int(value) if isinstance(value, (int, float)) else None
+        if not capture_fs_baseline:
+            return
+        try:
+            fs_state = await self._fetch_device_fs(timeout_s=5.0)
+            self._baseline_fs_fingerprint = _hash_fs_state(fs_state) if fs_state is not None else None
+        except Exception:
+            self._baseline_fs_fingerprint = None
 
     async def _reset_sim(self, timeout_ms: int = 60000) -> None:
         """Clear state and reload page. Fail-closed on reload failure."""

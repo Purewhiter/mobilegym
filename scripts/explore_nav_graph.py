@@ -296,9 +296,40 @@ class Device:
         }}"""
 
     async def settle(self) -> None:
-        # Like the benchmark: wait until the screen has caught up with the last input.
-        await self.page.wait_for_timeout(self.wait_ms)
-        await self.page.evaluate("() => window.__SIM__.waitForIdle({ timeoutMs: 5000 })")
+        # Event-driven barrier: wait for device idle + __SIM__.waitForIdle + 2x rAF paint.
+        # Falls back to wait_ms sleep only when __SIM__.waitForIdle is unavailable.
+        try:
+            used_barrier = await asyncio.wait_for(
+                self.page.evaluate(
+                    """async ({quietMs, timeoutMs}) => {
+                        const deadline = Date.now() + timeoutMs;
+                        const remain = () => Math.max(0, deadline - Date.now());
+                        if (typeof window.__DEVICE__?.whenIdle === 'function') {
+                            await Promise.race([
+                                Promise.resolve(window.__DEVICE__.whenIdle()),
+                                new Promise((r) => setTimeout(r, remain())),
+                            ]);
+                        }
+                        if (typeof window.__SIM__?.waitForIdle !== 'function') return false;
+                        await window.__SIM__.waitForIdle({quietMs, timeoutMs: Math.max(100, remain())});
+                        const nextFrame = () => new Promise((resolve) => {
+                            if (typeof requestAnimationFrame === 'function') {
+                                requestAnimationFrame(() => resolve());
+                            }
+                            setTimeout(resolve, 50);
+                        });
+                        await nextFrame();
+                        await nextFrame();
+                        return true;
+                    }""",
+                    {"quietMs": 50, "timeoutMs": 5000},
+                ),
+                timeout=10.0,
+            )
+        except Exception:
+            used_barrier = False
+        if not used_barrier:
+            await self.page.wait_for_timeout(self.wait_ms)
 
     async def fresh(self) -> None:
         # Start from the initial data every time: taps change it (cancel a
@@ -307,10 +338,15 @@ class Device:
         await page.evaluate("() => window.__SIM__?.resetState?.()")
         await page.goto(self.url)
         await page.wait_for_function("() => window.__OS__?.openApp", timeout=60000)
-        await page.wait_for_timeout(800)
+        await asyncio.wait_for(
+            page.evaluate("(app) => window.__SIM__?.waitForData?.([app])", self.app),
+            timeout=60.0,
+        )
+        await self.settle()
         if self.config["seed"]:
             # Data the default state lacks (a subscription, a blacklisted friend), as the benchmark injects it.
             await page.evaluate("(patch) => window.__SIM__.setState(patch, { deep: true, reload: false })", self.config["seed"])
+            await self.settle()
         await page.evaluate(f"() => window.__OS__.openApp('{self.app}')")
         await page.wait_for_function(f"() => window.__OS__.state?.activeAppId === '{self.app}'", timeout=10000)
         await self.settle()
@@ -379,7 +415,9 @@ class Device:
         else:
             await page.mouse.click(x, y)
         # A control that answers after a delay of its own (a "processing" spinner), not caught by waitForIdle.
-        await page.wait_for_timeout(self.config["slow"].get(step["id"], 0))
+        slow_ms = self.config["slow"].get(step["id"], 0)
+        if slow_ms > 0:
+            await page.wait_for_timeout(slow_ms)
         await self.settle()
         return True
 

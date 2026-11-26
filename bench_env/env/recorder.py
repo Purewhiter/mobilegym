@@ -29,6 +29,9 @@ from bench_env.version import run_provenance
 
 logger = logging.getLogger(__name__)
 
+SCENARIO_SNAPSHOT_FILENAME = "scenario_snapshot.json"
+SCENARIO_SNAPSHOT_SCHEMA_VERSION = 1
+
 
 def _safe_json_dump(obj: Any, indent: int = 2) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=indent, default=str)
@@ -477,6 +480,27 @@ class EpisodeRecorder:
             result.append(data)
         return result
 
+    def save_scenario_snapshot(self, snapshot: dict[str, Any]) -> Optional[Path]:
+        """Persist versioned initial scenario snapshot and link it from ``meta.json``."""
+        if self._episode_dir is None:
+            return None
+
+        payload = {"schema_version": SCENARIO_SNAPSHOT_SCHEMA_VERSION, **snapshot}
+        snapshot_path = self._episode_dir / SCENARIO_SNAPSHOT_FILENAME
+        snapshot_path.write_text(_safe_json_dump(payload), encoding="utf-8")
+
+        meta_path = self._episode_dir / "meta.json"
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(meta, dict) and meta.get("scenario_snapshot") != SCENARIO_SNAPSHOT_FILENAME:
+                    meta["scenario_snapshot"] = SCENARIO_SNAPSHOT_FILENAME
+                    meta_path.write_text(_safe_json_dump(meta), encoding="utf-8")
+            except Exception as e:
+                logger.warning(f"Failed to update meta.json with scenario_snapshot pointer: {e}")
+
+        return snapshot_path
+
     def save_vlm_judge(self, prompt: list, response: str) -> None:
         """
         保存 VLM judge 的 prompt 和 response。
@@ -641,6 +665,7 @@ class RunRecorder:
         task_name: str,
         extra_meta: Optional[dict[str, Any]] = None,
         trial_id: int = 0,
+        scenario_snapshot: Optional[dict[str, Any]] = None,
     ) -> EpisodeRecorder:
         """
         开始记录一个 episode，返回独立的 EpisodeRecorder。
@@ -652,6 +677,8 @@ class RunRecorder:
             task_name: Task description
             extra_meta: Additional metadata
             trial_id: Trial index for pass@k evaluation (0-indexed)
+            scenario_snapshot: Optional versioned initial scenario snapshot to
+                persist as ``scenario_snapshot.json`` inside the episode dir
         """
         if self._run_dir is None:
             raise RuntimeError("Must call start_run() before start_episode()")
@@ -669,6 +696,12 @@ class RunRecorder:
             episode_dir.mkdir(parents=True, exist_ok=True)
 
             meta = {"task_id": task_id, "task_name": task_name, "trial_id": trial_id, **(extra_meta or {})}
+            if scenario_snapshot is not None:
+                payload = {"schema_version": SCENARIO_SNAPSHOT_SCHEMA_VERSION, **scenario_snapshot}
+                (episode_dir / SCENARIO_SNAPSHOT_FILENAME).write_text(
+                    _safe_json_dump(payload), encoding="utf-8"
+                )
+                meta["scenario_snapshot"] = SCENARIO_SNAPSHOT_FILENAME
             (episode_dir / "meta.json").write_text(_safe_json_dump(meta), encoding="utf-8")
 
         return EpisodeRecorder(self, task_id, task_name, episode_dir)

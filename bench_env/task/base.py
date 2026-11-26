@@ -12,7 +12,25 @@ see bench_env.task.common_tasks module.
 from __future__ import annotations
 
 from abc import ABC
+import inspect
 from typing import Any, Callable, ClassVar, TYPE_CHECKING, TypeVar
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    """Return True if *fn* accepts keyword argument *name* (or ``**kwargs``)."""
+    try:
+        sig = inspect.signature(fn)
+    except (ValueError, TypeError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == name and param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
 
 if TYPE_CHECKING:
     from bench_env.task.judge import JudgeInput, JudgeResult
@@ -540,28 +558,44 @@ class BaseTask(ABC):
         """
         return []
     
-    async def setup(self, env: Any, *, warm: bool = True) -> "Observation":
+    async def setup(
+        self,
+        env: Any,
+        *,
+        warm: bool = True,
+        replay_scenario: Any = None,
+    ) -> "Observation":
         """
         Prepare task and return initial observation.
         
-        This method performs:
-            1. Reset environment (preload data for involved apps)
-            2. Open / warm apps so Zustand stores are created with
-               default data (skipped when ``warm=False``)
-            3. Prepare environment (_prepare hook, BEFORE sampling)
-            4. Sample parameters (if sampler exists)
-            5. Post-sample hook (_post_sample, AFTER sampling)
-            6. Return initial observation
+        Startup order ensures all state preparation, sampling, and injection
+        complete BEFORE any foreground app mounts (eliminating stale default
+        fetches/renders racing against injected scenario state):
+            1. Reset environment + sync app stores/device data (`waitForData`),
+               restore recorded FS if replaying, and apply random seed
+            2. Either:
+               - Replay with `scenario_snapshot.json`: restore recorded params,
+                 initial state, and wait for idle; OR
+               - Standard run: `_prepare(env)` -> `get_state` + `sample`
+                 -> `_post_sample(env)` + `wait_idle()`
+            3. Open / warm apps (`warm_apps` or `open_app(..., wait_stable=True)`)
+               so the foreground UI mounts ONCE directly against the final
+               prepared state (skipped when ``warm=False``)
+            4. Return initial observation
         
-        Apps must be opened before _prepare() and sampling because
-        app Zustand stores are lazily created on first mount — after
-        reset() clears localStorage, the store registry and localStorage
-        are both empty until the app component mounts.
+        App stores are eagerly registered at simulator boot
+        (`import.meta.glob(['../apps/*/state.ts', '../system/*/state.ts'])`)
+        and synced via `env.reset(app_ids=...)` / `__SIM__.waitForData(app_ids)`,
+        so `_prepare` and sampling see complete default state without opening
+        the foreground app first.
         
         Args:
             env: Environment instance (MobileGymEnv)
             warm: Whether to open/warm apps (default True).
                   Set to False for tasks that start from the home screen.
+            replay_scenario: Optional ``RecordedScenario`` loaded from a prior
+                  recording to reconstruct boot time, seed, params, initial
+                  state, and virtual filesystem before step 0.
             
         Returns:
             Initial observation for agent
@@ -570,66 +604,120 @@ class BaseTask(ABC):
         logger = get_logger(__name__)
         sw = env.stopwatch
         sw.reset()  # fresh stopwatch per episode
-        
-        # 1. Reset environment — preload data for involved apps
+
+        recorded_boot_time = getattr(replay_scenario, "sim_boot_time", None) if replay_scenario is not None else None
+        recorded_seed = getattr(replay_scenario, "random_seed", None) if replay_scenario is not None else None
+        recorded_params = getattr(replay_scenario, "params", None) if replay_scenario is not None else None
+        recorded_initial_state = (
+            getattr(replay_scenario, "initial_state", None)
+            if replay_scenario is not None and getattr(replay_scenario, "has_snapshot", False)
+            else None
+        )
+        recorded_device_fs = (
+            getattr(replay_scenario, "device_fs", None)
+            if replay_scenario is not None and getattr(replay_scenario, "has_snapshot", False)
+            else None
+        )
+
+        # 1. Reset environment — preload/sync data for involved apps without mounting UI
         with sw.phase("reset"):
-            # The simulated time this episode starts at (--sim-time) is set at page boot.
+            # The simulated time this episode starts at (--sim-time or recorded boot time)
+            # is set at page boot.
             if hasattr(env, "begin_episode"):
-                env.begin_episode(self.id)
+                if recorded_boot_time is not None and _accepts_kwarg(env.begin_episode, "sim_time"):
+                    env.begin_episode(self.id, sim_time=recorded_boot_time)
+                else:
+                    env.begin_episode(self.id)
+                    if recorded_boot_time is not None and hasattr(env, "_episode_sim_time"):
+                        env._episode_sim_time = recorded_boot_time
             await env.reset(app_ids=list(self.apps or []))
+            # Restore recorded device filesystem before applying state / mounting apps.
+            if recorded_device_fs is not None and hasattr(env, "import_device_fs"):
+                if _accepts_kwarg(env.import_device_fs, "app_ids"):
+                    await env.import_device_fs(recorded_device_fs, app_ids=list(self.apps or []))
+                else:
+                    await env.import_device_fs(recorded_device_fs)
             # In-app randomness (seat numbers, codes, ids) is seeded per episode.
             if hasattr(env, "apply_random_seed"):
-                await env.apply_random_seed(self.id)
+                if recorded_seed is not None and _accepts_kwarg(env.apply_random_seed, "seed"):
+                    await env.apply_random_seed(self.id, seed=recorded_seed)
+                else:
+                    await env.apply_random_seed(self.id)
 
-        # 2. Open / warm apps — creates stores with default data
+        supports_injection = getattr(env, "supports_state_injection", True)
+
+        if isinstance(recorded_initial_state, dict) and supports_injection:
+            # 2a. Independent replay reconstruction from scenario_snapshot.json
+            with sw.phase("restore"):
+                if isinstance(recorded_params, dict):
+                    self.params.update(recorded_params)
+                    self._user_params.update(recorded_params.keys())
+                self._env_state = recorded_initial_state
+                if hasattr(env, "restore_initial_state"):
+                    await env.restore_initial_state(recorded_initial_state)
+                else:
+                    from bench_env.env.mobile_gym import build_initial_state_patch
+                    current_state = await env.get_state(required_apps=self.apps or None)
+                    patch = build_initial_state_patch(recorded_initial_state, current_state)
+                    if patch:
+                        await env.set_state(patch, deep=False, reload=False)
+                if hasattr(env, "wait_idle"):
+                    await env.wait_idle()
+        else:
+            # Pin recorded params (if any) so legacy/partial replays avoid sampler drift.
+            if isinstance(recorded_params, dict):
+                self.params.update(recorded_params)
+                self._user_params.update(recorded_params.keys())
+
+            # 2b. Prepare environment (subclass hook, runs BEFORE sampling & app mount)
+            with sw.phase("prepare"):
+                await self._prepare(env)
+            
+            # Skip both sampling and _post_sample when either:
+            # (a) an external instruction override replaces the template and its
+            #     would-be sampled params entirely;
+            # (b) the env can't provide state or accept state injection — on real
+            #     device get_state returns {} and set_state raises, so sampler
+            #     output is meaningless and _post_sample (which typically seeds
+            #     secondary state via set_state) would crash.
+            skip_state_dependent = (
+                self._instruction_override is not None
+                or not supports_injection
+            )
+
+            # 3. Get state for sampling & display
+            with sw.phase("sample"):
+                state = await env.get_state(required_apps=self.apps or None)
+                self._env_state = state
+
+                # Sample parameters
+                if not skip_state_dependent and self.sampler:
+                    result = self.sampler.sample(state, task=self)
+
+                    for key, value in result.params.items():
+                        if key in self._user_params:
+                            continue
+                        self.params[key] = value
+
+                    for warning in result.warnings:
+                        logger.warning(f"[{self.id}] {warning}")
+
+            # 4. Post-sample hook (self.p.xxx now has final sampled values)
+            with sw.phase("post_sample"):
+                if not skip_state_dependent:
+                    await self._post_sample(env)
+                if hasattr(env, "wait_idle"):
+                    await env.wait_idle()
+
+        # 5. Open / warm apps AFTER state is final so UI mounts once on final state
         with sw.phase("warm"):
             if warm:
                 if len(self.apps) > 1:
                     await env.warm_apps(self.apps)
                 elif len(self.apps) == 1:
                     await env.open_app(self.apps[0], wait_stable=True)
-        
-        # 3. Prepare environment (subclass hook, runs BEFORE sampling)
-        with sw.phase("prepare"):
-            await self._prepare(env)
-        
-        # Skip both sampling and _post_sample when either:
-        # (a) an external instruction override replaces the template and its
-        #     would-be sampled params entirely;
-        # (b) the env can't provide state or accept state injection — on real
-        #     device get_state returns {} and set_state raises, so sampler
-        #     output is meaningless and _post_sample (which typically seeds
-        #     secondary state via set_state) would crash.
-        skip_state_dependent = (
-            self._instruction_override is not None
-            or not getattr(env, "supports_state_injection", True)
-        )
 
-        # 4. Get state for sampling & display
-        with sw.phase("sample"):
-            state = await env.get_state(required_apps=self.apps or None)
-            self._env_state = state
-
-            # 5. Sample parameters
-            if not skip_state_dependent and self.sampler:
-                result = self.sampler.sample(state, task=self)
-
-                for key, value in result.params.items():
-                    if key in self._user_params:
-                        continue
-                    self.params[key] = value
-
-                for warning in result.warnings:
-                    logger.warning(f"[{self.id}] {warning}")
-
-        # 6. Post-sample hook (self.p.xxx now has final sampled values)
-        with sw.phase("post_sample"):
-            if not skip_state_dependent:
-                await self._post_sample(env)
-            if hasattr(env, "wait_idle"):
-                await env.wait_idle()
-
-        # 7. Return initial observation
+        # 6. Return initial observation
         with sw.phase("init_obs"):
             obs = await env.get_observation()
 
@@ -638,11 +726,12 @@ class BaseTask(ABC):
     
     async def _prepare(self, env: Any) -> None:
         """
-        Prepare environment before parameter sampling.
+        Prepare environment before parameter sampling and app mounting.
         
-        Runs AFTER apps are opened (stores created with defaults)
-        but BEFORE sampling, so you can read the full default state
-        and make incremental modifications.
+        Runs AFTER ``env.reset(app_ids=...)`` syncs stores and device data,
+        and BEFORE sampling and opening the foreground app, so you can read
+        the full default state and inject mutations cleanly before the UI
+        mounts for the first time.
         
         Override this method to:
             - Create test data (e.g., contacts, chats)
