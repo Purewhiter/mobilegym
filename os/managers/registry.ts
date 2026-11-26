@@ -1,6 +1,7 @@
 import * as TimeService from '../TimeService';
 import { OS_DEFAULTS } from '../data';
 import type { DeviceInfoPreset, SimInfoPreset } from '../data/types';
+import { createOsStore } from '../createOsStore';
 import { mutateOsState, useOsStateStore } from '../OsStateStore';
 import { getLocale, setLocale, type Locale } from '../locale';
 
@@ -23,45 +24,57 @@ const keyToManager = new Map<string, ManagerWithPreferences>();
 const changeListeners = new Set<ChangeListener>();
 const bootAtMs = TimeService.now();
 
-const SCENARIO_OVERRIDES_KEY = '__os_scenario_overrides__';
-
 interface ScenarioOverrides {
   build?: BuildOverrides;
   telephony?: TelephonyOverrides;
 }
 
-function loadPersistedJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) return JSON.parse(raw) as T;
-  } catch { /* ignore corrupt data */ }
-  return fallback;
+interface ScenarioOverridesStoreState {
+  build: BuildOverrides;
+  telephony: TelephonyOverrides;
 }
-
-function persistScenarioOverrides(): void {
-  try {
-    const payload: ScenarioOverrides = {};
-    if (Object.keys(buildOverrides).length > 0) payload.build = buildOverrides;
-    if (Object.keys(telephonyOverrides).length > 0) payload.telephony = telephonyOverrides;
-    if (Object.keys(payload).length > 0) {
-      localStorage.setItem(SCENARIO_OVERRIDES_KEY, JSON.stringify(payload));
-    } else {
-      localStorage.removeItem(SCENARIO_OVERRIDES_KEY);
-    }
-  } catch { /* ignore quota errors */ }
-}
-
-function loadScenarioOverrides(): ScenarioOverrides {
-  return loadPersistedJson<ScenarioOverrides>(SCENARIO_OVERRIDES_KEY, {});
-}
-
-const _loaded = loadScenarioOverrides();
-let buildOverrides: BuildOverrides = _loaded.build ?? {};
-let telephonyOverrides: TelephonyOverrides = _loaded.telephony ?? {};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
+
+function cloneSims(list: SimInfoPreset[]): SimInfoPreset[] {
+  return list.map((sim) => ({ ...sim }));
+}
+
+function emitChange(): void {
+  changeListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch (error) {
+      console.error('[PreferenceRegistry] listener failed', error);
+    }
+  });
+}
+
+const useScenarioOverridesStore = createOsStore<ScenarioOverridesStoreState>(
+  'scenarioOverrides',
+  { build: {}, telephony: {} },
+  {
+    persistName: 'os_overrides',
+    registerToServiceRegistry: false,
+    useImmer: false,
+    validate: (raw) => {
+      const parsed = isRecord(raw) ? raw : {};
+      const build = isRecord(parsed.build) ? ({ ...(parsed.build as BuildOverrides) }) : {};
+      const rawTel = isRecord(parsed.telephony) ? (parsed.telephony as TelephonyOverrides) : {};
+      const telephony: TelephonyOverrides = {
+        ...(Array.isArray(rawTel.sims) ? { sims: cloneSims(rawTel.sims) } : {}),
+        ...(rawTel.defaultDataSim === 1 || rawTel.defaultDataSim === 2 ? { defaultDataSim: rawTel.defaultDataSim } : {}),
+      };
+      return { build, telephony };
+    },
+  },
+);
+
+useScenarioOverridesStore.subscribe(() => {
+  emitChange();
+});
 
 function clampString(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;
@@ -81,20 +94,6 @@ function formatUptime(ms: number): string {
   if (days > 0) return `${days}天 ${hours}小时`;
   if (hours > 0) return `${hours}小时 ${minutes}分钟`;
   return `${minutes}分钟`;
-}
-
-function cloneSims(list: SimInfoPreset[]): SimInfoPreset[] {
-  return list.map((sim) => ({ ...sim }));
-}
-
-function emitChange(): void {
-  changeListeners.forEach((listener) => {
-    try {
-      listener();
-    } catch (error) {
-      console.error('[PreferenceRegistry] listener failed', error);
-    }
-  });
 }
 
 function normalizeBuildOverrideValue<K extends keyof DeviceInfoPreset>(
@@ -159,12 +158,13 @@ export function normalizePreferenceKey(key: string): string {
 export function getEffectiveBuildInfo(): DeviceInfoPreset {
   return {
     ...(OS_DEFAULTS.build as DeviceInfoPreset),
-    ...buildOverrides,
+    ...useScenarioOverridesStore.getState().build,
   };
 }
 
 export function getEffectiveTelephony(): { sims: SimInfoPreset[]; defaultDataSim: 1 | 2 } {
   const defaults = OS_DEFAULTS.telephony as { sims: SimInfoPreset[]; defaultDataSim: 1 | 2 };
+  const telephonyOverrides = useScenarioOverridesStore.getState().telephony;
   return {
     sims: cloneSims(telephonyOverrides.sims ?? defaults.sims),
     defaultDataSim: telephonyOverrides.defaultDataSim ?? defaults.defaultDataSim,
@@ -173,8 +173,9 @@ export function getEffectiveTelephony(): { sims: SimInfoPreset[]; defaultDataSim
 
 export function setBuildOverrides(patch: Partial<DeviceInfoPreset>): void {
   if (!isRecord(patch)) return;
+  const current = useScenarioOverridesStore.getState();
   let changed = false;
-  const next: BuildOverrides = { ...buildOverrides };
+  const next: BuildOverrides = { ...current.build };
   (Object.keys(patch) as Array<keyof DeviceInfoPreset>).forEach((key) => {
     const normalized = normalizeBuildOverrideValue(key, patch[key] as DeviceSettingValue);
     if (normalized === undefined) return;
@@ -183,15 +184,14 @@ export function setBuildOverrides(patch: Partial<DeviceInfoPreset>): void {
     changed = true;
   });
   if (!changed) return;
-  buildOverrides = next;
-  persistScenarioOverrides();
-  emitChange();
+  useScenarioOverridesStore.setState({ build: next, telephony: current.telephony }, true);
 }
 
 export function setTelephonyOverrides(patch: TelephonyOverrides): void {
   if (!isRecord(patch)) return;
+  const current = useScenarioOverridesStore.getState();
   let changed = false;
-  const next: TelephonyOverrides = { ...telephonyOverrides };
+  const next: TelephonyOverrides = { ...current.telephony };
   if (Array.isArray(patch.sims)) {
     next.sims = cloneSims(patch.sims);
     changed = true;
@@ -201,29 +201,31 @@ export function setTelephonyOverrides(patch: TelephonyOverrides): void {
     changed = true;
   }
   if (!changed) return;
-  telephonyOverrides = next;
-  persistScenarioOverrides();
-  emitChange();
+  useScenarioOverridesStore.setState({ build: current.build, telephony: next }, true);
 }
 
 export function snapshotScenarioOverrides(): ScenarioOverrides {
+  const { build, telephony } = useScenarioOverridesStore.getState();
   return {
-    build: { ...buildOverrides },
+    build: { ...build },
     telephony: {
-      ...(telephonyOverrides.sims ? { sims: cloneSims(telephonyOverrides.sims) } : {}),
-      ...(telephonyOverrides.defaultDataSim !== undefined ? { defaultDataSim: telephonyOverrides.defaultDataSim } : {}),
+      ...(telephony.sims ? { sims: cloneSims(telephony.sims) } : {}),
+      ...(telephony.defaultDataSim !== undefined ? { defaultDataSim: telephony.defaultDataSim } : {}),
     },
   };
 }
 
 export function restoreScenarioOverrides(snapshot: ScenarioOverrides): void {
-  buildOverrides = { ...(snapshot.build ?? {}) };
-  telephonyOverrides = {
-    ...(snapshot.telephony?.sims ? { sims: cloneSims(snapshot.telephony.sims) } : {}),
-    ...(snapshot.telephony?.defaultDataSim !== undefined ? { defaultDataSim: snapshot.telephony.defaultDataSim } : {}),
-  };
-  persistScenarioOverrides();
-  emitChange();
+  useScenarioOverridesStore.setState(
+    {
+      build: { ...(snapshot.build ?? {}) },
+      telephony: {
+        ...(snapshot.telephony?.sims ? { sims: cloneSims(snapshot.telephony.sims) } : {}),
+        ...(snapshot.telephony?.defaultDataSim !== undefined ? { defaultDataSim: snapshot.telephony.defaultDataSim } : {}),
+      },
+    },
+    true,
+  );
 }
 
 export function subscribePreferenceChanges(listener: ChangeListener): () => void {

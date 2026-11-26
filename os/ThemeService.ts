@@ -1,7 +1,7 @@
 import { THEME_CONFIG } from './data/themeConfig';
 import BroadcastBus, { ACTION_THEME_CHANGED } from './BroadcastBus';
 import { now as timeNow } from './TimeService';
-import { debouncedSetItem } from './debouncedPersist';
+import { createOsStore } from './createOsStore';
 
 export type ThemeId = string;
 export type ThemeComponentCode = string;
@@ -82,15 +82,6 @@ type ActiveThemeConfigV2 = {
   appliedAt: number;
   components: Record<ThemeComponentKey, ThemeId>;
 };
-
-function safeJsonParse<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
 
 function uniq<T>(arr: T[]): T[] {
   return Array.from(new Set(arr));
@@ -265,6 +256,27 @@ async function urlExists(url: string): Promise<boolean> {
   }
 }
 
+interface ThemeStoreState {
+  active: ActiveThemeConfigV2 | null;
+}
+
+const useThemeStore = createOsStore<ThemeStoreState>(
+  'theme',
+  { active: null },
+  {
+    persistName: THEME_CONFIG.storageKey,
+    registerToServiceRegistry: false,
+    useImmer: false,
+    validate: (raw) => {
+      if (!raw || typeof raw !== 'object') return { active: null };
+      const parsed = raw as Record<string, any>;
+      const candidate = 'active' in parsed ? parsed.active : parsed;
+      if (!candidate || typeof candidate !== 'object') return { active: null };
+      return { active: normalizeActiveConfig(candidate, THEME_CONFIG.defaultThemeId) };
+    },
+  },
+);
+
 class ThemeServiceImpl {
   private listeners = new Set<() => void>();
   private manifest: ThemeManifest | null = null;
@@ -343,12 +355,12 @@ class ThemeServiceImpl {
   }
 
   private saveActiveConfig(cfg: ActiveThemeConfigV2) {
-    debouncedSetItem(THEME_CONFIG.storageKey, JSON.stringify(cfg));
+    useThemeStore.setState({ active: structuredClone(cfg) }, true);
   }
 
   private loadActiveConfig(): ActiveThemeConfigV2 | null {
-    const raw = safeJsonParse<any>(localStorage.getItem(THEME_CONFIG.storageKey));
-    return raw ? normalizeActiveConfig(raw, THEME_CONFIG.defaultThemeId) : null;
+    const stored = useThemeStore.getState().active;
+    return stored ? normalizeActiveConfig(stored, THEME_CONFIG.defaultThemeId) : null;
   }
 
   private async loadManifest(forceReload = false): Promise<ThemeManifest> {
@@ -372,7 +384,10 @@ class ThemeServiceImpl {
   }
 
   async init(): Promise<void> {
-    const manifest = await this.loadManifest(false);
+    const [manifest] = await Promise.all([
+      this.loadManifest(false),
+      useThemeStore.ensureSynced().catch(() => {}),
+    ]);
 
     const cfg = this.loadActiveConfig();
     const defaultId = this.getBestDefaultThemeId();
@@ -385,15 +400,19 @@ class ThemeServiceImpl {
     }
 
     this.active = cfg ? normalizeActiveConfig(cfg, baseId) : buildDefaultActiveConfig(baseId);
+    let repaired = false;
     // Validate component theme ids
     for (const k of Object.keys(this.active.components) as ThemeComponentKey[]) {
       const tid = this.active.components[k];
       if (!manifest.themes.some((t) => t.id === tid)) {
         this.active.components[k] = baseId;
+        repaired = true;
       }
     }
     this.currentTheme = this.getFullThemeEntry(this.active.themeId);
-    this.saveActiveConfig(this.active);
+    if (cfg && (cfg.themeId !== this.active.themeId || repaired)) {
+      this.saveActiveConfig(this.active);
+    }
 
     // Clear caches on init (manifest may change in dev)
     this.appAssetCache.clear();

@@ -47,7 +47,10 @@ const base = createOsStore<ClipboardServiceState>(
     history: [],
   },
   {
-    persistName: 'os_clipboard_v1',
+    persistName: 'os_clipboard',
+    onReset: () => {
+      lastBroadcastSignature = null;
+    },
     validate: (raw) => {
       const parsed = raw && typeof raw === 'object' ? raw : {};
       const historyRaw = Array.isArray((parsed as any).history) ? (parsed as any).history : [];

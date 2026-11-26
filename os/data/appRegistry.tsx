@@ -17,6 +17,7 @@ import { AppErrorBoundary } from '../components/AppErrorBoundary';
 import { AppLaunchSplash } from '../components/AppLaunchSplash';
 import { holdBusy } from '../idle';
 import { awaitLaunchData } from '../device/deviceStore';
+import { ensureOsStoresSynced } from '../createOsStore';
 import { initFileSystem } from '../FileSystemService';
 import { ensureProvidersSynced } from '../providers/providerStore';
 import { runAppDataLoaderModule, type AppDataLoaderModule } from '../appDataLoaderReady';
@@ -92,9 +93,10 @@ for (const [path, importFn] of Object.entries(appModules)) {
     const dataLoaderFn = dataLoaderByAppId.get(appId);
     AppComponents[appId] = lazy(() => {
       const load = (async () => {
-        // Shared data the app reads on its first render: files, and contacts / SMS / media.
+        // Shared data the app reads on its first render: files, OS session stores, and contacts / SMS / media.
         await Promise.all([
           awaitLaunchData('fs.init', initFileSystem(), FILE_SYSTEM_WAIT_MS),
+          awaitLaunchData('os.sync', ensureOsStoresSynced(), FILE_SYSTEM_WAIT_MS),
           awaitLaunchData('providers.sync', ensureProvidersSynced(), FILE_SYSTEM_WAIT_MS),
         ]);
         if (dataLoaderFn) {

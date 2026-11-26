@@ -244,10 +244,10 @@ export class DeviceServer {
     return state;
   }
 
-  exportState(session: Session, appId: string): unknown {
+  exportState(session: Session, appId: string, options?: ExportStateOptions): unknown {
     const module = this.module(appId);
     const slot = this.slot(session, appId);
-    return module.exportState(this.context(session, module, slot));
+    return module.exportState(this.context(session, module, slot), options);
   }
 
   runCommand(session: Session, appId: string, name: string, args: unknown[], input: CommandInput) {

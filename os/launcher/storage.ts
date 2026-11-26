@@ -1,6 +1,6 @@
 import { APP_REGISTRY } from '../data/appRegistry';
 import type { AppManifest } from '../types/manifest';
-import { debouncedSetItem, cancelPending } from '../debouncedPersist';
+import { createOsStore } from '../createOsStore';
 import {
   buildDefaultLauncherLayout,
   normalizeLauncherLayout,
@@ -8,52 +8,59 @@ import {
 } from './layout';
 import {
   LAUNCHER_LAYOUT_VERSION,
-  LAUNCHER_STORAGE_KEY,
   type LauncherLayout,
 } from './types';
 
-function safeJsonParse(raw: string): any | null {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+interface LauncherStoreState {
+  layout: LauncherLayout | null;
+}
+
+export const useLauncherStore = createOsStore<LauncherStoreState>(
+  'launcher',
+  { layout: null },
+  {
+    persistName: 'os_launcher',
+    registerToServiceRegistry: false,
+    useImmer: false,
+    validate: (raw) => {
+      if (!raw || typeof raw !== 'object') return { layout: null };
+      const parsed = raw as Record<string, any>;
+      const candidate = 'layout' in parsed ? parsed.layout : parsed;
+      if (!candidate || typeof candidate !== 'object' || candidate.version !== LAUNCHER_LAYOUT_VERSION) {
+        return { layout: null };
+      }
+      return { layout: candidate as LauncherLayout };
+    },
+  },
+);
+
+export function getStoredLauncherLayout(): LauncherLayout | null {
+  return useLauncherStore.getState().layout;
 }
 
 export function loadLauncherLayout(appRegistry: AppManifest[] = APP_REGISTRY): LauncherLayout {
-  const raw = localStorage.getItem(LAUNCHER_STORAGE_KEY);
-  if (!raw) {
-    const layout = buildDefaultLauncherLayout(appRegistry);
-    saveLauncherLayout(layout);
-    return layout;
-  }
-
-  const parsed = safeJsonParse(raw);
-  if (!parsed || parsed.version !== LAUNCHER_LAYOUT_VERSION) {
+  const stored = useLauncherStore.getState().layout;
+  if (!stored || stored.version !== LAUNCHER_LAYOUT_VERSION) {
     const layout = buildDefaultLauncherLayout(appRegistry);
     saveLauncherLayout(layout);
     return layout;
   }
 
   // Normalize + reconcile against current registry (for forward compatibility).
-  const normalized = normalizeLauncherLayout(parsed as LauncherLayout, appRegistry);
+  const normalized = normalizeLauncherLayout(stored, appRegistry);
   const reconciled = reconcileLauncherLayoutWithRegistry(normalized, appRegistry);
-  // Persist back if changed shape (best-effort).
-  saveLauncherLayout(reconciled);
+  if (JSON.stringify(reconciled) !== JSON.stringify(stored)) {
+    saveLauncherLayout(reconciled);
+  }
   return reconciled;
 }
 
 export function saveLauncherLayout(layout: LauncherLayout): void {
-  debouncedSetItem(LAUNCHER_STORAGE_KEY, JSON.stringify(layout));
+  useLauncherStore.setState({ layout: structuredClone(layout) }, true);
 }
 
 export function clearLauncherLayout(): void {
-  cancelPending(LAUNCHER_STORAGE_KEY);
-  try {
-    localStorage.removeItem(LAUNCHER_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
+  useLauncherStore.setState({ layout: null }, true);
 }
 
 export function resetLauncherLayout(appRegistry: AppManifest[] = APP_REGISTRY): LauncherLayout {

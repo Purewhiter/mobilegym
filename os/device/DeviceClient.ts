@@ -199,7 +199,7 @@ export interface DeviceCommandResponse<S> {
 
 /** Requests bound to one session, for use inside `exclusive()`. */
 export interface DeviceSessionApi {
-  getState<S>(appId: string): Promise<DeviceStateResponse<S>>;
+  getState<S>(appId: string, options?: { mirror?: boolean }): Promise<DeviceStateResponse<S>>;
   putState<S>(appId: string, state: S): Promise<{ version: number; state: S }>;
   command<S>(appId: string, name: string, args: unknown[], now: number): Promise<DeviceCommandResponse<S>>;
   query<T>(appId: string, name: string, args: Record<string, unknown>): Promise<T>;
@@ -207,7 +207,8 @@ export interface DeviceSessionApi {
 
 function sessionApi(sid: string, signal: AbortSignal): DeviceSessionApi {
   return {
-    getState: appId => request('GET', `${appPath(sid, appId)}/state`, undefined, signal),
+    getState: (appId, options) =>
+      request('GET', `${appPath(sid, appId)}/state${options?.mirror ? '?mirror=1' : ''}`, undefined, signal),
     putState: (appId, state) => request('PUT', `${appPath(sid, appId)}/state`, { state }, signal),
     command: (appId, name, args, now) =>
       request('POST', `${appPath(sid, appId)}/commands/${encodeURIComponent(name)}`, { args, now }, signal),
@@ -254,8 +255,8 @@ export const DeviceClient = {
     return enqueue((sid, signal) => fn(sessionApi(sid, signal), sid), origin);
   },
 
-  getState<S>(appId: string): Promise<DeviceStateResponse<S>> {
-    return DeviceClient.exclusive(api => api.getState<S>(appId));
+  getState<S>(appId: string, options?: { mirror?: boolean }): Promise<DeviceStateResponse<S>> {
+    return DeviceClient.exclusive(api => api.getState<S>(appId, options));
   },
 
   putState<S>(appId: string, state: S): Promise<{ version: number; state: S }> {

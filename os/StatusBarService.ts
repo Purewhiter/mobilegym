@@ -1,5 +1,5 @@
 import BroadcastBus, { ACTION_STATUS_BAR_CHANGED } from './BroadcastBus';
-import { memoSelector } from './createAppStore';
+import { memoSelector } from './appStoreRegistry';
 import { OS_DEFAULTS } from './data';
 import { OsStateStore, useOsStateStore } from './OsStateStore';
 

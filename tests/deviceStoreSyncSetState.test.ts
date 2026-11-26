@@ -81,9 +81,7 @@ vi.mock('../os/device/DeviceClient', () => {
 
 let resetHook: (() => void) | null = null;
 let inject: ((patch: (s: any) => any) => Promise<void>) | null = null;
-const legacy = new Map<string, Record<string, unknown>>();
-vi.mock('../os/createAppStore', () => ({
-  readPersistedAppState: (id: string) => legacy.get(id),
+vi.mock('../os/appStoreRegistry', () => ({
   registerAppStore: (_id: string, _store: unknown, reset: () => void) => {
     resetHook = reset;
   },
@@ -98,9 +96,9 @@ type S = { items: string[]; a: number; b: number; flag: boolean; draft: string }
 const initial: S = { items: [], a: 0, b: 0, flag: false, draft: '' };
 let n = 0;
 
-function pageStore(migrateLocalStorage = false) {
+function pageStore() {
   return createDeviceAppStore<S, { add: (item: string) => void }>(
-    `page-${++n}`, initial, { localKeys: ['draft'], syncSetState: true, migrateLocalStorage },
+    `page-${++n}`, initial, { localKeys: ['draft'], syncSetState: true },
     (_d, set, get) => ({ add: (item) => set({ items: [...get().items, item] }) }),
   );
 }
@@ -141,7 +139,6 @@ beforeEach(() => {
   failPut = null;
   hold = null;
   holdSeed = null;
-  legacy.clear();
   queryRemote.mockClear();
 });
 
@@ -197,24 +194,6 @@ describe('device store, page-authoritative (syncSetState)', () => {
     await settle();
     expect(store.getState()).toMatchObject({ a: 9, b: 1 });
     expect(remote).toMatchObject({ a: 9, b: 1 });
-  });
-
-  it('moves legacy state into an existing session and keeps concurrent page writes', async () => {
-    const id = `page-${n + 1}`;
-    legacy.set(id, { items: ['legacy'], a: 4, draft: 'old UI' });
-    remote = { items: [], a: 0, b: 7, flag: false };
-    vi.stubGlobal('localStorage', { removeItem: (key: string) => legacy.delete(key) });
-    try {
-      const store = pageStore(true);
-      store.setState((state) => ({ items: [...state.items, 'new'], draft: 'new UI' }));
-      await store.ensureSynced();
-      await waitForStateCommit();
-      expect(remote).toEqual({ items: ['legacy', 'new'], a: 4, b: 7, flag: false });
-      expect(store.getState()).toMatchObject({ items: ['legacy', 'new'], draft: 'new UI' });
-      expect(legacy.has(id)).toBe(false);
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 
   it('keeps writes made while an injection is in flight', async () => {

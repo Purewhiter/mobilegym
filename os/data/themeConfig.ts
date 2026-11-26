@@ -15,8 +15,8 @@ export const THEME_CONFIG = {
   manifestUrl: `${THEME_CDN}/manifest.json`,
   /** Base URL prefix for theme assets. */
   baseUrl: THEME_CDN,
-  /** localStorage key for active theme config. */
-  storageKey: 'theme.active.v2',
+  /** Session store key for active theme config. */
+  storageKey: 'os_theme',
   /** Runtime default theme id. This is the source of truth over manifest.json. */
   defaultThemeId: AP15_SUPER_DEPTH_THEME_ID,
   /** Default mix-and-match components for a fresh active theme config. */

@@ -13,19 +13,19 @@
  *
  *  - `nextStream(scope)`: a generator for the next item in a scope (new ids,
  *    verification codes, one-off draws). Item n of a scope is the same in every
- *    run with the same seed; the per-scope counters persist across reloads and
- *    are cleared by `__SIM__.reset()` with the rest of localStorage.
+ *    run with the same seed; the per-scope counters persist in the DeviceServer
+ *    session (`os_random`) across reloads and reset cleanly with `__SIM__.reset()`.
  *
  * The seed is set per episode by the benchmark (`__SIM__.setRandomSeed`, see
  * bench_env MobileGymEnv.apply_random_seed). Without one it is `DEFAULT_SEED`,
  * so plain page loads are deterministic too.
  */
 
-import { debouncedSetItem } from './debouncedPersist';
+import { createOsStore } from './createOsStore';
+import { DeviceClient } from './device/DeviceClient';
 
 export type Rng = () => number;
 
-const STORAGE_KEY = 'mg_random';
 export const DEFAULT_SEED = 0;
 
 interface RandomState {
@@ -33,28 +33,37 @@ interface RandomState {
   counters: Record<string, number>;
 }
 
-let state: RandomState | null = null;
+// Per-frame draws (animation particles) must never trigger session saves:
+// these counters live in memory only and clear whenever the seed or DeviceClient
+// generation changes.
+let volatileSeed: number | null = null;
+let volatileGen = -1;
+const volatileCounters = new Map<string, number>();
 
-function load(): RandomState {
-  if (state) return state;
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-    const parsed = raw ? (JSON.parse(raw) as Partial<RandomState>) : null;
-    if (parsed && Number.isFinite(parsed.seed) && parsed.counters && typeof parsed.counters === 'object') {
-      state = { seed: parsed.seed as number, counters: { ...parsed.counters } };
-      return state;
-    }
-  } catch {
-    // Unreadable state: start over from the default seed.
-  }
-  state = { seed: DEFAULT_SEED, counters: {} };
-  return state;
-}
-
-function save(): void {
-  if (!state || typeof localStorage === 'undefined') return;
-  debouncedSetItem(STORAGE_KEY, JSON.stringify(state));
-}
+const useRandomStore = createOsStore<RandomState>(
+  'random',
+  { seed: DEFAULT_SEED, counters: {} },
+  {
+    persistName: 'os_random',
+    registerToServiceRegistry: false,
+    useImmer: false,
+    validate: (raw) => {
+      const parsed = raw && typeof raw === 'object' ? (raw as Partial<RandomState>) : null;
+      if (parsed && Number.isFinite(parsed.seed) && parsed.counters && typeof parsed.counters === 'object') {
+        return {
+          seed: Math.trunc(parsed.seed as number) >>> 0,
+          counters: { ...parsed.counters },
+        };
+      }
+      return { seed: DEFAULT_SEED, counters: {} };
+    },
+    onReset: () => {
+      volatileSeed = null;
+      volatileGen = -1;
+      volatileCounters.clear();
+    },
+  },
+);
 
 // ── Hashing ────────────────────────────────────────────────────────
 
@@ -82,32 +91,41 @@ export function mulberry32(seed: number): Rng {
 // ── Seed ───────────────────────────────────────────────────────────
 
 export function getSeed(): number {
-  return load().seed;
+  return useRandomStore.getState().seed;
 }
 
 /** Set the session seed. Changing it restarts every scope's sequence. */
 export function setSeed(seed: number): void {
   if (!Number.isFinite(seed)) throw new Error(`invalid random seed: ${seed}`);
-  const s = load();
+  const current = useRandomStore.getState();
   const next = Math.trunc(seed) >>> 0;
-  if (s.seed === next) return;
-  state = { seed: next, counters: {} };
-  save();
+  if (current.seed === next) return;
+  useRandomStore.setState({ seed: next, counters: {} }, true);
+}
+
+/** Sync RandomService state with the active DeviceServer session. */
+export function ensureRandomSynced(force = false): Promise<void> {
+  return useRandomStore.ensureSynced(force);
 }
 
 // ── Draws ──────────────────────────────────────────────────────────
 
 /** Generator for a stable business key (same seed + key = same sequence). */
 export function stream(key: string): Rng {
-  return mulberry32(fnv1a(`${load().seed}|${key}`));
+  return mulberry32(fnv1a(`${useRandomStore.getState().seed}|${key}`));
 }
 
 /** Generator for the next item of `scope` (item n is the same in every run with the same seed). */
 export function nextStream(scope: string): Rng {
-  const s = load();
-  const n = s.counters[scope] ?? 0;
-  s.counters[scope] = n + 1;
-  save();
+  const current = useRandomStore.getState();
+  const n = current.counters[scope] ?? 0;
+  useRandomStore.setState(
+    {
+      seed: current.seed,
+      counters: { ...current.counters, [scope]: n + 1 },
+    },
+    true,
+  );
   return stream(`${scope}#${n}`);
 }
 
@@ -116,23 +134,18 @@ export function next(scope: string): number {
   return nextStream(scope)();
 }
 
-// Per-frame draws (animation particles) must not persist a counter on every
-// call: each save re-arms a debounced localStorage write, so a rain animation
-// asking for numbers every frame kept a short timer armed forever and the page
-// never counted as idle (os/idle.ts). These counters live in memory only.
-let volatileSeed: number | null = null;
-const volatileCounters = new Map<string, number>();
-
 /**
  * Like `next(scope)` (item n of a scope gives the same number), but the counter
- * is kept in memory and restarts with each page load. For decorative draws
- * whose values nobody stores, such as WMR `rand()` in animations.
+ * is kept in memory and restarts with each page load or episode reset. For
+ * decorative draws whose values nobody stores, such as WMR `rand()` in animations.
  */
 export function nextVolatile(scope: string): number {
-  const seed = load().seed;
-  if (volatileSeed !== seed) {
+  const seed = useRandomStore.getState().seed;
+  const gen = DeviceClient.generation();
+  if (volatileSeed !== seed || volatileGen !== gen) {
     volatileCounters.clear();
     volatileSeed = seed;
+    volatileGen = gen;
   }
   const n = volatileCounters.get(scope) ?? 0;
   volatileCounters.set(scope, n + 1);
@@ -174,9 +187,7 @@ export function shuffle<T>(rng: Rng, items: readonly T[]): T[] {
   return out;
 }
 
-/** Test hook: forget cached state (next draw re-reads localStorage). */
+/** Test hook: forget in-memory state (next `ensureRandomSynced()` re-hydrates from session). */
 export function _resetForTests(): void {
-  state = null;
-  volatileSeed = null;
-  volatileCounters.clear();
+  useRandomStore.resetLocal();
 }

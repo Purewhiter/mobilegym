@@ -1,6 +1,5 @@
 import type { AppId, OSState } from '../types';
 import type { IntentPayload, ActivityResult } from './manifest';
-import type { StorageIsolationMode } from '../storageIsolation';
 
 interface OSApi {
   state: OSState & { activeAppId?: AppId | null };
@@ -167,6 +166,8 @@ interface SimApi {
   getRandomSeed(): number;
   idleState(): import('../idle').IdleState;
   getState(): { os: Record<string, unknown>; apps: Record<string, unknown> };
+  /** Export full simulator state including `os.fileSystem` blobs from the DeviceServer session. */
+  exportState(): Promise<{ os: Record<string, unknown>; apps: Record<string, unknown> }>;
   setState(
     patch: { apps?: Record<string, unknown>; os?: Record<string, unknown> },
     options?: { deep?: boolean; reload?: boolean },
@@ -263,6 +264,8 @@ interface SimFSApi {
   getUriAsync(path: string): Promise<string | null>;
   formatSize?(bytes: number): string;
   getDisplayName?(path: string): string;
+  exportSnapshot(): Promise<import('../FileSystemService').FileSystemSnapshot>;
+  restoreSnapshot(snapshot: Record<string, unknown>): Promise<void>;
   refresh(): Promise<void>;
   reset(): Promise<void>;
 }
@@ -301,7 +304,6 @@ declare global {
     __SIM_AI__?: SimAIApi;
     __SIM_FS__?: SimFSApi;
     __SIM_MEDIA__?: SimMediaApi;
-    __STORAGE_ISOLATION__?: { mode: StorageIsolationMode; namespace: string | null };
 
     __SIM_INPUT__?: import('../simInput').SimInputAPI;
     __SIM_QUERY__?: import('../simInput').SimQueryAPI;

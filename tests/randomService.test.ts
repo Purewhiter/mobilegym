@@ -1,30 +1,59 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { flushAll } from '../os/debouncedPersist';
-import * as Random from '../os/RandomService';
+let generation = 0;
+let queue: Promise<unknown> = Promise.resolve();
+const sessionStates = new Map<string, Record<string, unknown>>();
 
-/** Minimal localStorage so the persisted counters can be exercised in node. */
-function installLocalStorage(): Map<string, string> {
-  const data = new Map<string, string>();
-  (globalThis as { localStorage?: unknown }).localStorage = {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => void data.set(k, String(v)),
-    removeItem: (k: string) => void data.delete(k),
-    clear: () => data.clear(),
+class MockStaleError extends Error {}
+
+vi.mock('../os/device/DeviceClient', () => {
+  const api = {
+    getState: async (appId: string) => ({
+      initialized: sessionStates.has(appId),
+      version: 1,
+      state: sessionStates.has(appId) ? structuredClone(sessionStates.get(appId)) : null,
+    }),
+    putState: async (appId: string, state: Record<string, unknown>) => {
+      sessionStates.set(appId, structuredClone(state));
+      return { version: 1, state: structuredClone(state) };
+    },
+    command: async () => ({ version: 1, state: {}, result: undefined }),
+    query: async () => undefined,
   };
-  return data;
-}
+  return {
+    DeviceClient: {
+      generation: () => generation,
+      sessionId: async () => `s${generation}`,
+      hold: () => {},
+      whenIdle: () => queue.then(() => {}),
+      exclusive: <T,>(fn: (a: typeof api) => Promise<T>, origin = generation) => {
+        const result = queue.then(async () => {
+          if (origin !== generation) throw new MockStaleError();
+          return fn(api);
+        });
+        queue = result.catch(() => {});
+        return result;
+      },
+      resetSession: async () => {
+        generation += 1;
+        sessionStates.clear();
+      },
+    },
+    DeviceStaleError: MockStaleError,
+  };
+});
+
+const Random = await import('../os/RandomService');
+const { waitForStateCommit } = await import('../os/device/deviceStore');
 
 describe('RandomService', () => {
-  let storage: Map<string, string>;
-
   beforeEach(() => {
-    storage = installLocalStorage();
+    generation += 1;
+    sessionStates.clear();
     Random._resetForTests();
   });
 
   afterEach(() => {
-    delete (globalThis as { localStorage?: unknown }).localStorage;
     Random._resetForTests();
   });
 
@@ -56,29 +85,39 @@ describe('RandomService', () => {
     expect(Random.next('ids')).not.toBe(a);
   });
 
-  it('counters survive a page reload, so new ids never repeat earlier ones', () => {
+  it('counters survive a page reload via the device session, so new ids never repeat earlier ones', async () => {
     Random.setSeed(11);
     const before = Random.base36(Random.nextStream('notes.note'), 8);
-    flushAll();
-    expect(storage.has('mg_random')).toBe(true);
+    await waitForStateCommit();
+    expect(sessionStates.has('os_random')).toBe(true);
 
-    Random._resetForTests(); // simulate a reload: memory gone, localStorage kept
+    // Simulate a page reload on the same device session: in-memory state gone, session kept.
+    Random._resetForTests();
+    await Random.ensureRandomSynced(true);
     expect(Random.getSeed()).toBe(11);
     const after = Random.base36(Random.nextStream('notes.note'), 8);
     expect(after).not.toBe(before);
 
+    // Simulate __SIM__.reset(): new empty session, seed returns to DEFAULT_SEED.
+    generation += 1;
+    sessionStates.clear();
     Random._resetForTests();
-    storage.clear(); // simulate __SIM__.reset(): seed back to default, sequences restart
+    await Random.ensureRandomSynced(true);
     expect(Random.getSeed()).toBe(Random.DEFAULT_SEED);
   });
 
-  it('volatile draws match next() for the same scope and never touch storage', () => {
+  it('volatile draws match next() for the same scope and never touch session storage', async () => {
     Random.setSeed(9);
-    flushAll();
-    storage.clear();
-    const volatile = [Random.nextVolatile('wmr.rand'), Random.nextVolatile('wmr.rand'), Random.nextVolatile('wmr.rand')];
-    flushAll();
-    expect(storage.size).toBe(0);
+    await waitForStateCommit();
+    sessionStates.clear();
+
+    const volatile = [
+      Random.nextVolatile('wmr.rand'),
+      Random.nextVolatile('wmr.rand'),
+      Random.nextVolatile('wmr.rand'),
+    ];
+    await waitForStateCommit();
+    expect(sessionStates.size).toBe(0);
 
     Random._resetForTests();
     Random.setSeed(9);

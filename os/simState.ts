@@ -14,7 +14,11 @@ import { BatteryManager } from './managers/BatteryManager';
 import { ConnectivityManager } from './managers/ConnectivityManager';
 import { AudioManager } from './managers/AudioManager';
 import { DisplayManager } from './managers/DisplayManager';
-import { snapshotFileSystem } from './FileSystemService';
+import {
+  restoreFileSystemSnapshot,
+  snapshotFileSystem,
+  type FileSystemSnapshot,
+} from './FileSystemService';
 import {
   routeSetPreference,
   subscribePreferenceChanges,
@@ -175,23 +179,35 @@ function applyHardwarePatch(patch: Record<string, any>): void {
   if (hwRest) mutateOsState((s) => { mergeIntoDraft(s.hardware, hwRest); });
 }
 
+export interface OsAsyncPatchTask {
+  name: string;
+  promise: Promise<void>;
+  rollback: () => Promise<void>;
+}
+
 export interface OsPatchHandle {
   pending: Promise<void>[];
   providerTasks: ProviderPatchTask[];
+  asyncTasks: OsAsyncPatchTask[];
   rollbackSync: () => void;
+}
+
+export interface OsPatchRollbackContext {
+  prevFileSystem?: FileSystemSnapshot | null;
 }
 
 /**
  * Apply an `os` patch and return rollback handles so a multi-target
- * `__SIM__.setState` can restore prior OS + provider state if another target
- * fails.
+ * `__SIM__.setState` can restore prior OS + provider + fileSystem state if
+ * another target fails.
  */
 export function applyOsStatePatchWithRollback(
   osPatch: Record<string, any>,
   options?: DeviceSetOptions,
+  rollbackContext?: OsPatchRollbackContext,
 ): OsPatchHandle {
   if (!osPatch || typeof osPatch !== 'object') {
-    return { pending: [], providerTasks: [], rollbackSync: () => {} };
+    return { pending: [], providerTasks: [], asyncTasks: [], rollbackSync: () => {} };
   }
   const prevState = useOsStateStore.getState();
   const prevOsSnapshot = structuredClone({
@@ -203,8 +219,9 @@ export function applyOsStatePatchWithRollback(
   const prevOverrides = snapshotScenarioOverrides();
 
   let rollbackSyncProviders: () => string[] = () => [];
-  let pending: Promise<void>[] = [];
+  const pending: Promise<void>[] = [];
   let providerTasks: ProviderPatchTask[] = [];
+  const asyncTasks: OsAsyncPatchTask[] = [];
 
   if (osPatch.build && typeof osPatch.build === 'object') {
     setBuildOverrides(osPatch.build);
@@ -233,14 +250,30 @@ export function applyOsStatePatchWithRollback(
     for (const name of result.patched) {
       try { ContentResolver.notifyChange(`content://${name}`); } catch { /* noop */ }
     }
-    pending = result.pending;
+    pending.push(...result.pending);
     providerTasks = result.tasks;
+    asyncTasks.push(...result.tasks);
     rollbackSyncProviders = result.rollbackSync;
+  }
+  if (osPatch.fileSystem && typeof osPatch.fileSystem === 'object') {
+    const prevFs = rollbackContext?.prevFileSystem ?? null;
+    const fsPromise = restoreFileSystemSnapshot(osPatch.fileSystem as Record<string, unknown>);
+    pending.push(fsPromise);
+    asyncTasks.push({
+      name: 'fileSystem',
+      promise: fsPromise,
+      rollback: async () => {
+        if (prevFs) {
+          await restoreFileSystemSnapshot(prevFs as unknown as Record<string, unknown>);
+        }
+      },
+    });
   }
 
   return {
     pending,
     providerTasks,
+    asyncTasks,
     rollbackSync: () => {
       useOsStateStore.setState(structuredClone(prevOsSnapshot));
       restoreScenarioOverrides(prevOverrides);

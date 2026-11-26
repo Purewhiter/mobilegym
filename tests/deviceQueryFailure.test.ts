@@ -28,7 +28,7 @@ vi.mock('../os/device/DeviceClient', () => {
     DeviceStaleError,
   };
 });
-vi.mock('../os/createAppStore', () => ({ registerAppStore() {}, registerStateSetter() {} }));
+vi.mock('../os/appStoreRegistry', () => ({ registerAppStore() {}, registerStateSetter() {} }));
 
 const { DeviceStaleError } = await import('../os/device/DeviceClient');
 const { awaitLaunchData, deviceQueryFailures, prefetchDeviceQuery, waitForStateCommit } = await import('../os/device/deviceStore');

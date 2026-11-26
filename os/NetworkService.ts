@@ -15,7 +15,7 @@
  * - For binary payloads (images/video), prefer using <img>/<video> direct src when possible.
  */
 
-import { immediateSetItem } from './debouncedPersist';
+import { DeviceClient } from './device/DeviceClient';
 import { realNow } from './TimeService';
 
 export type NetFetchOptions = RequestInit & {
@@ -58,15 +58,18 @@ function toHeadersObject(headers?: HeadersInit): Record<string, string> | undefi
   return headers as Record<string, string>;
 }
 
+const gatewaySessionByGen = new Map<number, string>();
+
 function getGatewaySessionId() {
-  const key = 'mobile-gym:gw:session';
+  const gen = DeviceClient.generation();
+  const existing = gatewaySessionByGen.get(gen);
+  if (existing) return existing;
+  gatewaySessionByGen.clear();
   try {
-    const existing = window.localStorage.getItem(key);
-    if (existing) return existing;
-    // Gateway cookie-jar id for this tab: must be unique per tab, never shown, so not seeded.
+    // Gateway cookie-jar id for this episode: unique per session, never shown, so not seeded.
     // eslint-disable-next-line no-restricted-syntax
     const id = crypto?.randomUUID ? crypto.randomUUID() : String(realNow()) + Math.random().toString(16).slice(2);
-    immediateSetItem(key, id);
+    gatewaySessionByGen.set(gen, id);
     return id;
   } catch {
     return 'anon';

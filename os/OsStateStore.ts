@@ -116,6 +116,7 @@ export const useOsStateStore = createOsStore<OsState>(
   {
     persistName: 'os_state',
     registerToServiceRegistry: false,
+    resetState: createDefaultOsState,
   },
 );
 

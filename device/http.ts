@@ -65,9 +65,11 @@ export function createDeviceHttpHandler(server: DeviceServer) {
   return async (req: IncomingMessage, res: ServerResponse, next: Next): Promise<void> => {
     // Mounted under /__device, so req.url is the remainder ("/sessions/...").
     let parts: string[];
+    let searchParams: URLSearchParams;
     try {
       const url = new URL(req.url ?? '/', 'http://device.local');
       parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      searchParams = url.searchParams;
     } catch {
       return send(res, 400, { error: 'invalid device request path' });
     }
@@ -117,6 +119,17 @@ export function createDeviceHttpHandler(server: DeviceServer) {
       const kind = parts[4];
 
       if (kind === 'state' && method === 'GET') {
+        if (!server.isInitialized(session, appId)) {
+          return send(res, 200, { initialized: false, version: session.version, state: null });
+        }
+        const forMirror = searchParams.get('mirror') === '1';
+        return send(res, 200, {
+          initialized: true,
+          version: session.version,
+          state: server.exportState(session, appId, forMirror ? { forMirror: true } : undefined),
+        });
+      }
+      if (kind === 'export' && method === 'GET') {
         if (!server.isInitialized(session, appId)) {
           return send(res, 200, { initialized: false, version: session.version, state: null });
         }

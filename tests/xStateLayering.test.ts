@@ -11,7 +11,7 @@ vi.mock('../os/device/DeviceClient', async () => {
   return (await import('./support/memoryDevice')).memoryDeviceClient([createXModule({ cdnBase: '/cdn' })]);
 });
 
-const { getAllStoreStates } = await import('../os/createAppStore');
+const { getAllStoreStates } = await import('../os/appStoreRegistry');
 const { useXStore } = await import('../apps/X/state');
 
 describe('X state layering', () => {

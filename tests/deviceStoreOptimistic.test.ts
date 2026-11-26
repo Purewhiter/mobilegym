@@ -34,7 +34,7 @@ vi.mock('../os/device/DeviceClient', () => {
     DeviceStaleError: class extends Error {},
   };
 });
-vi.mock('../os/createAppStore', () => ({ registerAppStore() {}, registerStateSetter() {} }));
+vi.mock('../os/appStoreRegistry', () => ({ registerAppStore() {}, registerStateSetter() {} }));
 
 const { createDeviceAppStore } = await import('../os/device/deviceStore');
 

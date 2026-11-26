@@ -29,7 +29,7 @@ describe('RedBook runtime state layering', () => {
 
   it('does not expose relationship counts as raw getState user fields', async () => {
     await import('../apps/RedBook/state');
-    const { getAllStoreStates } = await import('../os/createAppStore');
+    const { getAllStoreStates } = await import('../os/appStoreRegistry');
 
     const redbook = getAllStoreStates().redbook;
 

@@ -20,6 +20,17 @@ import { recordDeviceFailure } from './device/deviceStore';
 type ContentRef = { seed: string } | { blob: string };
 type MirrorNode = FSNode & { content?: ContentRef };
 
+export interface FileSystemExportBlob {
+  type: string;
+  dataBase64: string;
+}
+
+export interface FileSystemSnapshot {
+  nodes: MirrorNode[];
+  timeZone?: string;
+  blobs?: Record<string, FileSystemExportBlob>;
+}
+
 // ============================================================================
 // Mirror
 // ============================================================================
@@ -27,13 +38,25 @@ type MirrorNode = FSNode & { content?: ContentRef };
 interface FileSystemState {
   nodes: Map<string, MirrorNode>;
   pathIndex: Map<string, string>; // path -> id
+  timeZone: string;
   initialized: boolean;
+  initializedGen: number;
 }
+
+const defaultTimeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};
 
 const state: FileSystemState = {
   nodes: new Map(),
   pathIndex: new Map(),
+  timeZone: defaultTimeZone(),
   initialized: false,
+  initializedGen: -1,
 };
 
 // Readers that keep what they read (a page's file list) re-read when the
@@ -59,9 +82,13 @@ export function getVersion(): number {
 }
 
 function adopt(exported: unknown): void {
-  const nodes = ((exported as { nodes?: MirrorNode[] } | null)?.nodes ?? []);
+  const payload = exported as { nodes?: MirrorNode[]; timeZone?: string } | null;
+  const nodes = payload?.nodes ?? [];
   state.nodes = new Map(nodes.map(n => [n.id, n]));
   state.pathIndex = new Map(nodes.map(n => [n.path, n.id]));
+  if (typeof payload?.timeZone === 'string' && payload.timeZone) {
+    state.timeZone = payload.timeZone;
+  }
   changed();
 }
 
@@ -96,9 +123,14 @@ let initPromise: Promise<void> | null = null;
  * Call this on app startup
  */
 export async function initFileSystem(): Promise<void> {
-  if (state.initialized) return;
+  const gen = DeviceClient.generation();
+  if (state.initialized && state.initializedGen === gen) return;
+  if (state.initializedGen !== gen) {
+    state.initialized = false;
+    initPromise = null;
+  }
   if (!initPromise) {
-    const loading = initFileSystemInternal(DeviceClient.generation()).finally(() => {
+    const loading = initFileSystemInternal(gen).finally(() => {
       if (initPromise === loading) initPromise = null;
     });
     initPromise = loading;
@@ -122,12 +154,18 @@ export async function initFileSystemWithin(ms: number): Promise<void> {
 
 async function initFileSystemInternal(generation: number): Promise<void> {
   try {
-    const current = await DeviceClient.getState('fs');
+    const current = await DeviceClient.exclusive(
+      api => api.getState<FileSystemSnapshot>('fs', { mirror: true }),
+      generation,
+    );
     if (generation !== DeviceClient.generation()) return;
     // Fresh sessions seed the preset tree using the page's time zone.
-    const remoteState = current.initialized ? current.state : (await DeviceClient.putState('fs', {
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    })).state;
+    const remoteState = current.initialized
+      ? current.state
+      : (await DeviceClient.exclusive(
+          api => api.putState<FileSystemSnapshot>('fs', { timeZone: defaultTimeZone() } as unknown as FileSystemSnapshot),
+          generation,
+        )).state;
     if (generation !== DeviceClient.generation()) return;
     adopt(remoteState);
     console.log('[FileSystem] Initialized with', state.nodes.size, 'nodes');
@@ -139,6 +177,7 @@ async function initFileSystemInternal(generation: number): Promise<void> {
     createBaseStateInMemory();
   }
   state.initialized = true;
+  state.initializedGen = generation;
   exposeAgentAPI();
 }
 
@@ -432,13 +471,62 @@ export function snapshotFileSystem(): { nodes: Omit<FSNode, 'thumbnailUri'>[] } 
 }
 
 /**
+ * Export the complete file system snapshot from the DeviceServer session,
+ * including node content references (`seed`/`blob`), `timeZone`, and base64
+ * payloads for all session blobs so it can be restored across sessions.
+ */
+export async function exportFileSystemSnapshot(): Promise<FileSystemSnapshot> {
+  const generation = DeviceClient.generation();
+  await initFileSystem();
+  if (generation !== DeviceClient.generation()) throw new DeviceStaleError();
+  const current = await DeviceClient.exclusive(
+    api => api.getState<FileSystemSnapshot>('fs'),
+    generation,
+  );
+  if (generation !== DeviceClient.generation()) throw new DeviceStaleError();
+  if (current.initialized && current.state && Array.isArray(current.state.nodes)) {
+    return current.state;
+  }
+  return {
+    nodes: Array.from(state.nodes.values()).map((node) => ({ ...node })),
+    timeZone: state.timeZone,
+  };
+}
+
+/**
+ * Restore a file system snapshot (full export with `blobs` or metadata-only
+ * `nodes`) into the active DeviceServer session and adopt it into the mirror.
+ */
+export async function restoreFileSystemSnapshot(snapshot: Record<string, unknown>): Promise<void> {
+  const generation = DeviceClient.generation();
+  await initFileSystem();
+  if (generation !== DeviceClient.generation()) throw new DeviceStaleError();
+  const payload: Record<string, unknown> = {
+    ...snapshot,
+    timeZone: typeof snapshot.timeZone === 'string' && snapshot.timeZone
+      ? snapshot.timeZone
+      : state.timeZone || defaultTimeZone(),
+  };
+  const response = await DeviceClient.exclusive(
+    api => api.putState<FileSystemSnapshot>('fs', payload as unknown as FileSystemSnapshot),
+    generation,
+  );
+  if (generation !== DeviceClient.generation()) throw new DeviceStaleError();
+  adopt(response.state);
+  state.initialized = true;
+  state.initializedGen = generation;
+}
+
+/**
  * Forget the mirror. The data itself belongs to the device session, which
  * `__SIM__.resetState` drops; the next `initFileSystem()` seeds a new one.
  */
 export async function clearFileSystemDB(): Promise<void> {
   state.nodes.clear();
   state.pathIndex.clear();
+  state.timeZone = defaultTimeZone();
   state.initialized = false;
+  state.initializedGen = -1;
   initPromise = null;
   changed();
 }
@@ -465,6 +553,7 @@ export async function resetFileSystem(): Promise<void> {
 }
 
 function exposeAgentAPI(): void {
+  if (typeof window === 'undefined') return;
   window.__SIM_FS__ = {
     // Directory operations
     list: listDirectory,
@@ -490,6 +579,10 @@ function exposeAgentAPI(): void {
     getUriAsync: getFileUriAsync,
     formatSize: formatFileSize,
     getDisplayName: getDirectoryDisplayName,
+
+    // Snapshot export / restore
+    exportSnapshot: exportFileSystemSnapshot,
+    restoreSnapshot: restoreFileSystemSnapshot,
 
     // Refresh & Reset
     refresh: refreshFileSystem,

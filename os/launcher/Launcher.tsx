@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Search, Cloud, Sun, CloudSun, CloudRain, Snowflake, CloudLightning, CloudFog } from 'lucide-react';
-import { getStore } from '../createAppStore';
+import { getStore } from '../appStoreRegistry';
 import { useOS } from '../OSContext';
 import BackDispatcher from '../BackDispatcher';
 import { SIMULATOR_CONFIG } from '../data';

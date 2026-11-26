@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { ensureOsStoresSynced } from './createOsStore';
 import { ThemeService } from './ThemeService';
 
 type ThemeContextValue = {
@@ -27,7 +28,12 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     let cancelled = false;
-    ThemeService.init()
+    Promise.all([
+      ensureOsStoresSynced().catch((e) => {
+        console.error('[ThemeProvider] os store sync failed', e);
+      }),
+      ThemeService.init(),
+    ])
       .then(() => {
         if (!cancelled) setReady(true);
       })

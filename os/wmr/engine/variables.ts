@@ -12,6 +12,7 @@ import type {
 import { compileExpr, evalExpr, toNum, toStr } from './expression';
 import localeApi from '../../locale';
 import BroadcastBus from '../../BroadcastBus';
+import { createOsStore } from '../../createOsStore';
 import * as TimeService from '../../TimeService';
 import { applyBinderData } from './contentProviders';
 
@@ -271,6 +272,37 @@ function getCycleIndex(value: number, size: number): number {
 
 const PERSIST_STORAGE_PREFIX = 'wmr_persist_v1:';
 const ACTIVE_ANIMATION_FRAME_RATE = 30;
+
+interface WmrPersistedVarsState {
+  namespaces: Record<string, Record<string, VarValue>>;
+}
+
+const useWmrPersistedVarsStore = createOsStore<WmrPersistedVarsState>(
+  'wmrVars',
+  { namespaces: {} },
+  {
+    persistName: 'os_wmr_vars',
+    registerToServiceRegistry: false,
+    useImmer: false,
+    validate: (raw) => {
+      const parsed = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+      const rawNamespaces =
+        parsed.namespaces && typeof parsed.namespaces === 'object' && !Array.isArray(parsed.namespaces)
+          ? (parsed.namespaces as Record<string, unknown>)
+          : {};
+      const namespaces: Record<string, Record<string, VarValue>> = {};
+      for (const [ns, entries] of Object.entries(rawNamespaces)) {
+        if (!entries || typeof entries !== 'object' || Array.isArray(entries)) continue;
+        const clean: Record<string, VarValue> = {};
+        for (const [k, v] of Object.entries(entries as Record<string, unknown>)) {
+          if (typeof v === 'string' || typeof v === 'number') clean[k] = v;
+        }
+        namespaces[ns] = clean;
+      }
+      return { namespaces };
+    },
+  },
+);
 
 type VarContextOptions = {
   onAsyncCommand?: () => void;
@@ -1607,29 +1639,23 @@ export class VarContext implements WmrVarContext {
   }
 
   private restorePersistedVars(): void {
-    if (typeof window === 'undefined' || !('localStorage' in window)) return;
-    try {
-      const raw = window.localStorage.getItem(this.persistStorageKey);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Record<string, VarValue>;
-      for (const [key, value] of Object.entries(parsed)) {
-        if (typeof value === 'string' || typeof value === 'number') {
-          this.persistStore.set(key, value);
-        }
+    const saved = useWmrPersistedVarsStore.getState().namespaces[this.persistStorageKey];
+    if (!saved) return;
+    for (const [key, value] of Object.entries(saved)) {
+      if (typeof value === 'string' || typeof value === 'number') {
+        this.persistStore.set(key, value);
       }
-    } catch {
-      // 忽略坏数据，避免阻塞小组件渲染。
     }
   }
 
   private flushPersistedVars(): void {
-    if (typeof window === 'undefined' || !('localStorage' in window)) return;
-    try {
-      const payload = Object.fromEntries(this.persistStore.entries());
-      window.localStorage.setItem(this.persistStorageKey, JSON.stringify(payload));
-    } catch {
-      // localStorage 不可用时保持内存态即可。
-    }
+    const payload = Object.fromEntries(this.persistStore.entries());
+    useWmrPersistedVarsStore.setState((prev) => ({
+      namespaces: {
+        ...prev.namespaces,
+        [this.persistStorageKey]: payload,
+      },
+    }));
   }
 }
 

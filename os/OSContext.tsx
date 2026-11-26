@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useSyncExternalSt
 import type { AppId, OSState } from './types';
 import type { AppIntentFilter, IntentPayload } from './types/manifest';
 import { now } from './TimeService';
+import { ensureOsStoresSynced } from './createOsStore';
 import { initFileSystem } from './FileSystemService';
 import BroadcastBus, { ACTION_BOOT_COMPLETED } from './BroadcastBus';
 import { getActiveAppId } from './taskUtils';
@@ -56,6 +57,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   useEffect(() => {
     initFileSystem().catch(console.error);
+    ensureOsStoresSynced().catch(console.error);
   }, []);
 
   useEffect(() => {

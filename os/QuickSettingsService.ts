@@ -1,7 +1,7 @@
 import type { QuickSettingsState } from './types';
 import { shallow } from 'zustand/shallow';
 import BroadcastBus, { ACTION_QUICK_SETTING_CHANGED } from './BroadcastBus';
-import { memoSelector } from './createAppStore';
+import { memoSelector } from './appStoreRegistry';
 import { OS_DEFAULTS } from './data';
 import { AudioManager } from './managers/AudioManager';
 import { BatteryManager } from './managers/BatteryManager';

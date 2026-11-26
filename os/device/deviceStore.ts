@@ -18,7 +18,8 @@
 import { useEffect, useReducer, useRef, useSyncExternalStore } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 
-import { readPersistedAppState, registerAppStore, registerStateSetter } from '../createAppStore';
+import { registerAppStore, registerStateSetter } from '../appStoreRegistry';
+import { flushDirtyOsStores, getDirtyOsStoreIds } from '../createOsStore';
 import * as TimeService from '../TimeService';
 import { DeviceClient, DeviceStaleError, type DeviceSessionApi } from './DeviceClient';
 
@@ -72,8 +73,12 @@ export async function waitForStateCommit(): Promise<void> {
   for (const save of pageSaves.values()) {
     if (save.isDirty()) save.retry();
   }
+  flushDirtyOsStores();
   await wait();
-  const dirtyApps = [...pageSaves].filter(([, save]) => save.isDirty()).map(([appId]) => appId);
+  const dirtyApps = [
+    ...[...pageSaves].filter(([, save]) => save.isDirty()).map(([appId]) => appId),
+    ...getDirtyOsStoreIds(),
+  ];
   if (dirtyApps.length) throw new Error(`Device state was not saved for: ${dirtyApps.join(', ')}`);
   // A rejected state patch or missing data invalidates the episode, even if
   // the caller caught the error and continued.
@@ -245,7 +250,7 @@ export function createDeviceAppStore<
     normalize?: (state: S) => Partial<S> | null;
     /** Fresh initial state on soft reset (when initialState captures boot-time fields). */
     resetState?: () => S;
-    /** Move state from the old localStorage key into the session. */
+    /** @deprecated removed; cleaned on merge */
     migrateLocalStorage?: boolean;
     /**
      * Where the store is listed for reset and for external patches. App stores
@@ -366,29 +371,12 @@ export function createDeviceAppStore<
   const syncNow = (gen: number) =>
     DeviceClient.exclusive(async (api) => {
       const current = await api.getState<S>(appId);
-      let legacy: Record<string, any> | undefined;
-      if (options.migrateLocalStorage) {
-        try { legacy = readPersistedAppState(appId); } catch { /* Storage may be disabled. */ }
-      }
-      const clearLegacy = () => {
-        if (legacy && DeviceClient.generation() === gen) {
-          try { localStorage.removeItem(appId); } catch { /* Storage may be disabled. */ }
-        }
-      };
-      if (current.initialized && !legacy) return current.state;
+      if (current.initialized) return current.state;
       // Seeding saves the writes included when the PUT is sent. Writes made
       // while it is in flight still need to be replayed and saved.
       const seededWrites = unsaved.length;
-      let response;
-      if (legacy) {
-        const restored = applyWrites({ ...store.getInitialState(), ...current.state, ...serverData(legacy) }, unsaved);
-        const normalized = { ...restored, ...options.normalize?.(restored as S) };
-        response = await api.putState(appId, serverData(normalized));
-      } else {
-        response = await seed(api);
-      }
+      const response = await seed(api);
       if (DeviceClient.generation() !== gen) throw new DeviceStaleError();
-      clearLegacy();
       unsaved = unsaved.slice(seededWrites);
       return response.state;
     }, gen).then((state) => {

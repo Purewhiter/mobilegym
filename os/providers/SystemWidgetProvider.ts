@@ -31,7 +31,7 @@ import localeApi from '../locale';
 import { useOsStateStore } from '../OsStateStore';
 import { getEffectiveBuildInfo } from '../managers/registry';
 import { DEFAULT_WALLPAPER_CHOICES } from '../launcher/layout';
-import { LAUNCHER_STORAGE_KEY, type LauncherWallpaper } from '../launcher/types';
+import { getStoredLauncherLayout } from '../launcher/storage';
 import {
   registerAmbientAdapter,
   type WmrAmbientAdapterResult,
@@ -139,10 +139,7 @@ export function getMemoryWidgetSnapshot(): Readonly<MemoryWidgetState> {
 
 function getWallpaperIsLight(): number {
   try {
-    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(LAUNCHER_STORAGE_KEY) : null;
-    if (!raw) return 0;
-    const layout = JSON.parse(raw) as { wallpaper?: LauncherWallpaper };
-    const wallpaper = layout.wallpaper;
+    const wallpaper = getStoredLauncherLayout()?.wallpaper;
     if (!wallpaper) return 0;
     const choice = DEFAULT_WALLPAPER_CHOICES.find(
       (item) => item.wallpaper.imageUrl === wallpaper.imageUrl,

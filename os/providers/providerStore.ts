@@ -4,7 +4,7 @@
  * Their data is part of the phone, so it lives in the page's device session
  * next to the apps' state (os/device/deviceStore.ts), under `provider_<name>`:
  * every page has its own, a reset starts from the defaults, and nothing is left
- * in localStorage for another page or the next episode to pick up.
+ * in browser storage for another page or the next episode to pick up.
  *
  * The page is the authority (`syncSetState`): a provider reads and writes its
  * store synchronously, as before, and each write is saved to the session. The
@@ -45,7 +45,6 @@ export function createProviderStore<S extends ProviderState>(name: string, defau
     {
       localKeys: [],
       syncSetState: true,
-      migrateLocalStorage: true,
       register: {
         store: (_id, _store, resetStore) => {
           reset = resetStore;

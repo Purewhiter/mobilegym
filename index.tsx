@@ -1,5 +1,3 @@
-
-import './os/storageIsolationBootstrap';
 import './os/providers/bootstrap';
 import './os/providers/SmsReceiverBootstrap';
 

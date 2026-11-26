@@ -10,7 +10,7 @@
  */
 
 import { netJson } from './NetworkService';
-import { debouncedSetItem } from './debouncedPersist';
+import { DeviceClient } from './device/DeviceClient';
 import { now as timeNow } from './TimeService';
 import { realNow } from './TimeService';
 import { SIMULATOR_CONFIG } from './data';
@@ -107,9 +107,18 @@ const useLocationStore = createVolatileOsStore<LocationServiceState>(
   },
 );
 
-const REVERSE_GEOCODE_CACHE_L1 = new Map<string, { expiresAt: number; value: ReverseGeocodeResult }>();
-const REVERSE_GEOCODE_CACHE_PREFIX = 'mobile-gym:geocode:regeo:';
+let reverseGeocodeCacheGen = -1;
+const REVERSE_GEOCODE_CACHE = new Map<string, { expiresAt: number; value: ReverseGeocodeResult }>();
 const REVERSE_GEOCODE_DEFAULT_TTL_MS = 10 * 60 * 1000;
+
+function getReverseGeocodeCache(): Map<string, { expiresAt: number; value: ReverseGeocodeResult }> {
+  const gen = DeviceClient.generation();
+  if (reverseGeocodeCacheGen !== gen) {
+    REVERSE_GEOCODE_CACHE.clear();
+    reverseGeocodeCacheGen = gen;
+  }
+  return REVERSE_GEOCODE_CACHE;
+}
 
 type AMapRegeoResponse = {
   status: '0' | '1';
@@ -153,27 +162,22 @@ function makeReverseGeocodeCacheKey(
 }
 
 function readReverseGeocodeCache(key: string): ReverseGeocodeResult | null {
-  if (typeof window === 'undefined' || !('localStorage' in window)) return null;
-  try {
-    const raw = window.localStorage.getItem(REVERSE_GEOCODE_CACHE_PREFIX + key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { expiresAt: number; value: ReverseGeocodeResult };
-    if (!parsed?.expiresAt || parsed.expiresAt <= geocodeNowMs()) {
-      window.localStorage.removeItem(REVERSE_GEOCODE_CACHE_PREFIX + key);
-      return null;
-    }
-    return parsed.value;
-  } catch {
+  const cache = getReverseGeocodeCache();
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= geocodeNowMs()) {
+    cache.delete(key);
     return null;
   }
+  return entry.value;
 }
 
-function writeReverseGeocodeCache(key: string, value: ReverseGeocodeResult, ttlMs: number) {
-  if (typeof window === 'undefined' || !('localStorage' in window)) return;
-  debouncedSetItem(
-    REVERSE_GEOCODE_CACHE_PREFIX + key,
-    JSON.stringify({ expiresAt: geocodeNowMs() + ttlMs, value }),
-  );
+function writeReverseGeocodeCache(key: string, value: ReverseGeocodeResult, ttlMs: number, expectedGen: number) {
+  if (DeviceClient.generation() !== expectedGen) return;
+  getReverseGeocodeCache().set(key, {
+    expiresAt: geocodeNowMs() + ttlMs,
+    value,
+  });
 }
 
 function normalizeCity(city?: string | string[]) {
@@ -416,21 +420,12 @@ export async function reverseGeocode(
   opts: { radius?: number; extensions?: 'base' | 'all' } = {},
 ): Promise<ReverseGeocodeResult> {
   const cacheKey = makeReverseGeocodeCacheKey(latitude, longitude, opts);
-  const currentTime = geocodeNowMs();
+  const startGen = DeviceClient.generation();
 
-  const hit1 = REVERSE_GEOCODE_CACHE_L1.get(cacheKey);
-  if (hit1 && hit1.expiresAt > currentTime) return hit1.value;
+  const cached = readReverseGeocodeCache(cacheKey);
+  if (cached) return cached;
 
-  const hit2 = readReverseGeocodeCache(cacheKey);
-  if (hit2) {
-    REVERSE_GEOCODE_CACHE_L1.set(cacheKey, {
-      expiresAt: currentTime + REVERSE_GEOCODE_DEFAULT_TTL_MS,
-      value: hit2,
-    });
-    return hit2;
-  }
-
-  const amapKey = (import.meta as any).env?.VITE_AMAP_API_KEY as string | undefined;
+  const amapKey = (import.meta.env?.VITE_AMAP_API_KEY as string | undefined);
   if (!amapKey) throw new Error('缺少 VITE_AMAP_API_KEY：请在 `.env` 中设置');
 
   const location = `${longitude},${latitude}`;
@@ -464,11 +459,7 @@ export async function reverseGeocode(
     raw: data,
   };
 
-  REVERSE_GEOCODE_CACHE_L1.set(cacheKey, {
-    expiresAt: currentTime + REVERSE_GEOCODE_DEFAULT_TTL_MS,
-    value: result,
-  });
-  writeReverseGeocodeCache(cacheKey, result, REVERSE_GEOCODE_DEFAULT_TTL_MS);
+  writeReverseGeocodeCache(cacheKey, result, REVERSE_GEOCODE_DEFAULT_TTL_MS, startGen);
 
   return result;
 }

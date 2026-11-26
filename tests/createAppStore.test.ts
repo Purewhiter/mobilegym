@@ -1,18 +1,25 @@
 import { describe, it, expect } from 'vitest';
+import { create } from 'zustand';
 import {
-  createVolatileAppStore,
+  registerAppStore,
   getAllStoreStates,
   registerStateAdapter,
   invalidateStateCache,
-} from '../os/createAppStore';
+} from '../os/appStoreRegistry';
 
 let uid = 0;
 function uniqueId() { return `test_app_${++uid}_${Date.now()}`; }
 
-describe('getAllStoreStates caching', () => {
+function registerTestStore<T extends Record<string, any>>(appId: string, initialState: T) {
+  const store = create<T>()(() => ({ ...initialState }));
+  registerAppStore(appId, store, () => store.setState({ ...initialState }, true));
+  return store;
+}
+
+describe('appStoreRegistry getAllStoreStates caching', () => {
   it('returns cached result when store state has not changed', () => {
     const appId = uniqueId();
-    createVolatileAppStore(appId, { count: 0 });
+    registerTestStore(appId, { count: 0 });
 
     const first = getAllStoreStates();
     const second = getAllStoreStates();
@@ -22,7 +29,7 @@ describe('getAllStoreStates caching', () => {
 
   it('returns fresh result after store state changes', () => {
     const appId = uniqueId();
-    const store = createVolatileAppStore(appId, { count: 0 });
+    const store = registerTestStore(appId, { count: 0 });
 
     const first = getAllStoreStates();
     expect(first[appId].count).toBe(0);
@@ -35,7 +42,7 @@ describe('getAllStoreStates caching', () => {
 
   it('strips function values from store state', () => {
     const appId = uniqueId();
-    createVolatileAppStore(appId, {
+    registerTestStore(appId, {
       value: 42,
       action: () => {},
     } as any);
@@ -47,7 +54,7 @@ describe('getAllStoreStates caching', () => {
 
   it('applies state adapter on cache miss', () => {
     const appId = uniqueId();
-    createVolatileAppStore(appId, { base: 1 });
+    registerTestStore(appId, { base: 1 });
 
     registerStateAdapter(appId, (raw) => ({
       ...raw,
@@ -61,7 +68,7 @@ describe('getAllStoreStates caching', () => {
 
   it('invalidates cache when adapter is registered after first read', () => {
     const appId = uniqueId();
-    createVolatileAppStore(appId, { base: 1 });
+    registerTestStore(appId, { base: 1 });
 
     const before = getAllStoreStates();
     expect(before[appId].derived).toBeUndefined();
@@ -78,7 +85,7 @@ describe('getAllStoreStates caching', () => {
 
   it('caches adapted result until store changes', () => {
     const appId = uniqueId();
-    const store = createVolatileAppStore(appId, { base: 1 });
+    const store = registerTestStore(appId, { base: 1 });
 
     let adapterCallCount = 0;
     registerStateAdapter(appId, (raw) => {
@@ -99,7 +106,7 @@ describe('getAllStoreStates caching', () => {
 
   it('invalidateStateCache forces re-evaluation even if store ref unchanged', () => {
     const appId = uniqueId();
-    createVolatileAppStore(appId, { base: 1 });
+    registerTestStore(appId, { base: 1 });
 
     let externalValue = 'old';
     registerStateAdapter(appId, (raw) => ({

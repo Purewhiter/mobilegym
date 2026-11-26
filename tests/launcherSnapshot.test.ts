@@ -1,6 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../os/debouncedPersist', () => ({ flushKey: () => {} }));
+import { describe, expect, it } from 'vitest';
 
 import { summarizeLauncherRaw } from '../os/sim/launcherSnapshot';
 

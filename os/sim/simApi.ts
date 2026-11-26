@@ -3,10 +3,11 @@
  * and injection, reset, data loading, idle waits, seeding).
  */
 
-import { getStateSetter, getStore } from '../createAppStore';
+import { getStateSetter, getStore } from '../appStoreRegistry';
+import { ensureOsStoresSynced } from '../createOsStore';
+import { exportFileSystemSnapshot, type FileSystemSnapshot } from '../FileSystemService';
 import { idleState, waitForIdle } from '../idle';
 import { deviceQueryFailures, ensureDeviceSynced, waitForStateCommit } from '../device/deviceStore';
-import { endPersistReset, flushAll } from '../debouncedPersist';
 import { getTimeConfig, now, formatTime, formatDate, getDayOfWeek } from '../TimeService';
 import * as RandomService from '../RandomService';
 import { getLocationConfig, getSimulatedCoords } from '../LocationService';
@@ -31,7 +32,7 @@ import { getRouteTable, matchRoute } from '../navigation/routeTables';
 import { ensureProvidersSynced } from '../providers/providerStore';
 
 export function buildSimApi(): NonNullable<Window['__SIM__']> {
-  return {
+  const api: NonNullable<Window['__SIM__']> = {
       /** Clear all state WITHOUT reloading. Use with Playwright page.reload(). */
       resetState: resetStateCore,
       /** Clear all state AND reload (legacy). */
@@ -70,8 +71,8 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
           await runAppDataLoaderModule(mod);
         };
   
-        // Contacts / SMS / media belong to the phone, not to one app: every task waits for them.
-        await ensureProvidersSynced();
+        // OS session stores and shared content providers (contacts / SMS / media) belong to the phone: every task waits for them.
+        await Promise.all([ensureOsStoresSynced(), ensureProvidersSynced()]);
 
         const entries: { appId: string; importFn: () => Promise<any> }[] = [];
         for (const [appId, importFn] of dataLoaderByAppId) {
@@ -159,12 +160,18 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
           launcher,
         });
       },
+      exportState: async () => {
+        const snapshot = api.getState();
+        const fileSystem = await exportFileSystemSnapshot();
+        return {
+          ...snapshot,
+          os: {
+            ...snapshot.os,
+            fileSystem,
+          },
+        };
+      },
       setState: (patch: { apps?: Record<string, any>; os?: Record<string, any> }, options?: { deep?: boolean; reload?: boolean }) => {
-        // 外部脚本显式调 setState (state-builder snapshot restore / bench inject /
-        // mem_microbench) 等场景, 意味着 reset 阶段已完成、应当接收新 state 写入。
-        // 关闭 reset gate, 让后续 zustand persist 正常落盘 (主 bench 路径 page.goto
-        // 之后新文档模块自然重置 flag, 这里只为非 reload 场景关 gate)。
-        endPersistReset();
         const { deep = true, reload = false } = options || {};
   
         const ARRAY_MATCH_RE = /^(\w+)\[(\w+)=(.+)\]$/;
@@ -244,22 +251,24 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
         }
 
         const hasOs = Boolean(patch.os && typeof patch.os === 'object');
+        const hasOsFileSystem = Boolean(hasOs && patch.os?.fileSystem && typeof patch.os.fileSystem === 'object');
         const providerNames = hasOs && patch.os?.providers && typeof patch.os.providers === 'object'
           ? Object.entries(patch.os.providers)
             .filter(([, value]) => value !== undefined && value !== null)
             .map(([name]) => name)
           : [];
         const hasOsSyncFields = hasOs && Object.entries(patch.os!).some(
-          ([key, value]) => key !== 'providers' && value !== undefined && value !== null,
+          ([key, value]) => key !== 'providers' && key !== 'fileSystem' && value !== undefined && value !== null,
         );
+        const osAsyncTargetCount = providerNames.length + (hasOsFileSystem ? 1 : 0);
         const multiTarget = appEntries.length > 1
           || (hasOs && appEntries.length >= 1)
-          || providerNames.length > 1
-          || (hasOsSyncFields && providerNames.length >= 1);
+          || osAsyncTargetCount > 1
+          || (hasOsSyncFields && osAsyncTargetCount >= 1);
 
-        const finishReload = () => {
+        const finishReload = async () => {
           if (reload) {
-            flushAll();
+            await waitForStateCommit();
             window.location.reload();
           }
         };
@@ -299,9 +308,13 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
         // pre-patch snapshots reflect the real session state; if any target rejects,
         // roll back OS state and every sibling that succeeded before rejecting.
         return (async () => {
+          let prevFileSystem: FileSystemSnapshot | null = null;
           await Promise.all([
             ...providerNames.map((name) => ensureDeviceSynced(`provider_${name}`)),
             ...appEntries.map(([appId]) => ensureDeviceSynced(appId)),
+            ...(hasOsFileSystem
+              ? [exportFileSystemSnapshot().then((snap) => { prevFileSystem = snap; })]
+              : []),
           ]);
 
           let osHandle: OsPatchHandle | null = null;
@@ -310,8 +323,12 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
 
           try {
             if (hasOs) {
-              osHandle = applyOsStatePatchWithRollback(patch.os!, { source: 'external' });
-              for (const task of osHandle.providerTasks) {
+              osHandle = applyOsStatePatchWithRollback(
+                patch.os!,
+                { source: 'external' },
+                { prevFileSystem },
+              );
+              for (const task of osHandle.asyncTasks) {
                 asyncTasks.push({ promise: task.promise, rollback: task.rollback });
               }
             }
@@ -355,7 +372,7 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
           const results = await Promise.allSettled(asyncTasks.map((t) => t.promise));
           const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
           if (!failed) {
-            finishReload();
+            await finishReload();
             return;
           }
 
@@ -376,4 +393,5 @@ export function buildSimApi(): NonNullable<Window['__SIM__']> {
         })();
       },
     };
+  return api;
 }

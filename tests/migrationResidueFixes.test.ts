@@ -127,6 +127,8 @@ vi.mock('../os/device/DeviceClient', () => {
       query: api.query,
       resetSession: async () => {
         generation += 1;
+        weatherSession = weatherServer.createSession();
+        fixtureSession = fixtureServer.createSession();
       },
     },
     DeviceStaleError: MockStaleError,
@@ -134,11 +136,10 @@ vi.mock('../os/device/DeviceClient', () => {
 });
 
 const { createDeviceAppStore, deviceQueryFailures, waitForStateCommit } = await import('../os/device/deviceStore');
-const { resetAllAppStores } = await import('../os/createAppStore');
+const { resetAllAppStores } = await import('../os/appStoreRegistry');
 const { useOsStateStore } = await import('../os/OsStateStore');
 const { buildSimApi } = await import('../os/sim/simApi');
 const { resetStateCore } = await import('../os/sim/simResetCore');
-const { endPersistReset } = await import('../os/debouncedPersist');
 const RandomService = await import('../os/RandomService');
 const { getEffectiveBuildInfo, setBuildOverrides } = await import('../os/managers/registry');
 const { ThemeService } = await import('../os/ThemeService');
@@ -472,14 +473,7 @@ describe('syncSetState concurrent edits, Railway12306 failures, and no-reload re
   });
 
   it('clears RandomService, managers/registry overrides, and ThemeService caches on no-reload resetStateCore()', async () => {
-    const ls = new Map<string, string>();
     vi.stubGlobal('window', {});
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => ls.get(k) ?? null,
-      setItem: (k: string, v: string) => void ls.set(k, String(v)),
-      removeItem: (k: string) => void ls.delete(k),
-      clear: () => ls.clear(),
-    });
     const manifestPayload = {
       version: 1,
       defaultThemeId: 'default_theme',
@@ -514,7 +508,6 @@ describe('syncSetState concurrent edits, Railway12306 failures, and no-reload re
       expect(getEffectiveBuildInfo().model).toBe(defaultModel);
       expect(ThemeService.getCurrentThemeId()).toBe('default_theme');
     } finally {
-      endPersistReset();
       RandomService._resetForTests();
       vi.stubGlobal('fetch', origFetch);
       vi.unstubAllGlobals();

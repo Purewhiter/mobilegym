@@ -396,6 +396,7 @@ function parseContentRef(raw: unknown, nodePath: string): FsContentRef | undefin
 
 function importFsSnapshot(
   source: Record<string, unknown>,
+  catalog: Catalog,
   session: Session | undefined,
 ): FsState {
   const rawNodes = source.nodes;
@@ -406,6 +407,20 @@ function importFsSnapshot(
     nodeList = Object.values(rawNodes as Record<string, unknown>);
   } else {
     throw new DeviceError(400, 'fs state nodes must be an array or record');
+  }
+
+  // Allow metadata-only snapshots (e.g. from synchronous `__SIM__.getState().os.fileSystem`)
+  // to recover static `/sdcard/...` seed content references automatically.
+  const scan = catalog.extras.scan as SdcardScan | undefined;
+  const seedByPath = new Map<string, FsContentRef>();
+  const seedById = new Map<string, FsContentRef>();
+  if (scan) {
+    for (const file of scan.files) {
+      const p = normalizePath(file.path);
+      const ref: FsContentRef = { seed: file.uri || p };
+      seedByPath.set(p, ref);
+      seedById.set(`seed_${p.replace(/\//g, '_')}`, ref);
+    }
   }
 
   // Stage and validate blobs before mutating the session.
@@ -449,7 +464,10 @@ function importFsSnapshot(
       throw new DeviceError(400, `fs snapshot node ${raw.id} has invalid type`);
     }
     const normalizedPath = normalizePath(raw.path);
-    const content = parseContentRef(raw.content, normalizedPath);
+    let content = parseContentRef(raw.content, normalizedPath);
+    if (!content && raw.type === 'file') {
+      content = seedById.get(raw.id) ?? seedByPath.get(normalizedPath);
+    }
     if (content && 'blob' in content) {
       const hasBlob = stagedBlobs.has(content.blob) || Boolean(session?.blobs.has(content.blob));
       if (!hasBlob) {
@@ -511,12 +529,16 @@ export function createFsModule(): AppModule<FsState> {
       }
       const source = raw as Record<string, unknown>;
       if (source.nodes !== undefined) {
-        return importFsSnapshot(source, session);
+        return importFsSnapshot(source, catalog, session);
       }
       const timeZone = typeof source.timeZone === 'string' && source.timeZone ? source.timeZone : 'UTC';
       return seedState(catalog.extras.scan as SdcardScan, timeZone);
     },
     commands,
-    queries: {},
+    queries: {
+      export(ctx) {
+        return exportFsState(ctx);
+      },
+    },
   };
 }
