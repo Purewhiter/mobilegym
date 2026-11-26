@@ -22,7 +22,7 @@ export interface Book {
     isMembership?: boolean;     // 是否付费会员可读 (Image 1)
     intro?: string;             // 简介 (Image 3)
     content?: string;           // 正文内容 (Simulated)
-    contentSource?: string;     // 真实文本文件名（assets/books/ 下），如 "红楼梦.txt"
+    contentSource?: string;     // 真实文本文件名（mobilegym-data/wechat_reading/books/ 下），如 "红楼梦.txt"
 }
 
 export interface BookChapter {

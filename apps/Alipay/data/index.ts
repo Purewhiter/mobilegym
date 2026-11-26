@@ -1,5 +1,6 @@
 import defaults from './defaults.json';
 import { resolveDataTimestamp } from '../../../os/TimeService';
+import { resolveCdnUrl } from '../../../os/utils/cdn';
 import {
   ALIPAY_CONSTANTS,
   QUICK_ACTIONS,
@@ -26,13 +27,23 @@ function resolveById<T extends { id: string }>(ids: string[], catalog: T[]): T[]
 }
 
 const ts = (v: unknown) => resolveDataTimestamp(v as string | number);
+const avatarUrl = (v: unknown) => (typeof v === 'string' && v ? resolveCdnUrl(v) : '');
 
 function resolveAllTimestamps(data: typeof defaults) {
   const bankCards = data.bankCards.map(card => ({ ...card }));
   return {
     ...data,
+    userInfo: {
+      ...data.userInfo,
+      avatar: avatarUrl(data.userInfo.avatar),
+    },
+    contacts: data.contacts.map(c => ({
+      ...c,
+      avatar: avatarUrl(c.avatar),
+    })),
     conversations: data.conversations.map(c => ({
       ...c,
+      ...('avatar' in c ? { avatar: avatarUrl((c as any).avatar) } : {}),
       lastTimestamp: ts(c.lastTimestamp),
       ...('lastReadAt' in c ? { lastReadAt: ts((c as any).lastReadAt) } : {}),
     })),
@@ -45,6 +56,7 @@ function resolveAllTimestamps(data: typeof defaults) {
     transferRecords: data.transferRecords.map(r => {
       const record: AlipayTransferRecord = {
         ...(r as unknown as AlipayTransferRecord),
+        counterpartyAvatar: avatarUrl(r.counterpartyAvatar),
         ...(r.detailTimeLabel === '创建时间' || r.detailTimeLabel === '支付时间'
           ? { detailTimeLabel: r.detailTimeLabel }
           : {}),

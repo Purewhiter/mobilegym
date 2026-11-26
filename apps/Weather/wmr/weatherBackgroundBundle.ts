@@ -1,34 +1,13 @@
-import type { WmrInlineBundleSource } from '@/os/wmr/WmrBundleCache';
+import { cdn } from '../../../os/utils/cdn';
 
-import manifestXml from './weather-app-bg/manifest.xml?raw';
-import previewUrl from './weather-app-bg/preview/widget_4x2.png';
+const WEATHER_BG_CDN_PREFIX = 'weather/weather-app-bg';
 
-const rawStringFiles = import.meta.glob('./weather-app-bg/strings/*.xml', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-}) as Record<string, string>;
+export const WEATHER_BACKGROUND_WMR_BASE_URL = `${cdn(WEATHER_BG_CDN_PREFIX)}/`;
 
-const stringFileMap = Object.fromEntries(
-  Object.entries(rawStringFiles).map(([key, xml]) => [
-    key.split('/').pop() ?? key,
-    xml,
-  ]),
-);
-
-const bundleBaseUrl = '/@app-assets/Weather/wmr/weather-app-bg/';
-
-function resolveWeatherBackgroundAssetUrl(src: string): string {
+export function resolveWeatherBackgroundAssetUrl(src: string): string {
   if (!src) return src;
   if (/^(?:[a-z]+:|\/)/i.test(src)) return src;
-  return `${bundleBaseUrl}${src}`;
+  return cdn(`${WEATHER_BG_CDN_PREFIX}/${src.replace(/^\/+/, '')}`);
 }
 
-export const WEATHER_BACKGROUND_WMR_BUNDLE: WmrInlineBundleSource = {
-  cacheKey: import.meta.url,
-  xml: manifestXml,
-  resourceStringFiles: stringFileMap,
-  assetUrlResolver: resolveWeatherBackgroundAssetUrl,
-};
-
-export const WEATHER_BACKGROUND_WMR_PREVIEW_URL = previewUrl;
+export const WEATHER_BACKGROUND_WMR_PREVIEW_URL = cdn(`${WEATHER_BG_CDN_PREFIX}/preview/widget_4x2.png`);

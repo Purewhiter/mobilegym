@@ -3,8 +3,8 @@
  * Build pinyin dictionaries from Rime dict files in all_dicts/
  * 
  * Output:
- * - public/ime/pinyin_dict.json   (large dict for runtime lazy loading)
- * - os/keyboard/pinyinData.ts     (small built-in dict for immediate use)
+ * - mobilegym-data/ime/pinyin_dict.json (large dict served via /cdn/ime/pinyin_dict.json)
+ * - os/keyboard/pinyinData.ts           (small built-in dict for immediate use)
  */
 
 import fs from 'fs';
@@ -220,7 +220,7 @@ async function main() {
   // Build pinyin -> words mapping for large dict
   console.log('Building pinyin_dict.json (large runtime dict)...');
   const pinyinToWords = buildPinyinToWords(allEntries, 20);
-  const dictPath = path.join(ROOT, 'public/ime/pinyin_dict.json');
+  const dictPath = path.join(ROOT, 'mobilegym-data/ime/pinyin_dict.json');
   fs.mkdirSync(path.dirname(dictPath), { recursive: true });
   fs.writeFileSync(dictPath, JSON.stringify(pinyinToWords));
   const dictSize = (fs.statSync(dictPath).size / 1024 / 1024).toFixed(2);

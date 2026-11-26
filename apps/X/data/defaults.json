@@ -2,7 +2,7 @@
   "user": {
     "id": "xiaoming_dev",
     "name": "小明",
-    "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=xiaoming",
+    "avatar": "/cdn/x/static/avatar-xiaoming.svg",
     "banner": "",
     "verified": false,
     "bio": "独立开发者 | 记录生活与代码 | 偶尔摸鱼",
@@ -40,7 +40,7 @@
       "id": "t_promo_1",
       "title": "Fashion Weeks (Menswear FW26 & Haute Couture SS26)",
       "category": "LIVE",
-      "image": "https://pbs.twimg.com/media/GhV3RrObsAAEetk.jpg",
+      "image": "/cdn/x/static/trend-fashion-weeks.webp",
       "type": "promoted"
     },
     {

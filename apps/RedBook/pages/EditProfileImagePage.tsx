@@ -6,9 +6,10 @@ import { useRedBookStore } from '../state';
 import { useRedBookStrings } from '../hooks/useRedBookStrings';
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import * as MediaService from '../../../os/MediaService';
+import { cdn } from '../../../os/utils/cdn';
 import { routes } from '../routes';
 
-const DEFAULT_COVER = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=100';
+const DEFAULT_COVER = cdn('redbook/profile/default-cover.jpg');
 
 /**
  * Avatar or profile cover full screen, as the real app shows it, with a button at

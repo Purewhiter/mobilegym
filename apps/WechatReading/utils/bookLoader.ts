@@ -1,28 +1,26 @@
 import { holdBusy } from '@/os/idle';
+import { cdn } from '../../../os/utils/cdn';
 import { parseBook } from './bookParser';
 import type { ParsedBook } from '../data/types';
 
-// 书籍 .txt 体积大（0.7~2.6MB/本），用 ?url 发射为独立静态资源再 fetch，
-// 避开 Vite ESM 转换管线和巨型 JS chunk；同时用 holdBusy 纳入空闲检测。
-const bookUrls = import.meta.glob<string>(
-  '../assets/books/*.txt',
-  { query: '?url', import: 'default', eager: true },
-);
-
+// 书籍 .txt 体积大（0.7~2.6MB/本），托管在 mobilegym-data/wechat_reading/books/
+// 经 /cdn/ 按需 fetch，避开 Git/dist 打包体积膨胀；同时用 holdBusy 纳入空闲检测。
 const cache = new Map<string, ParsedBook>();
 const inflight = new Map<string, Promise<ParsedBook>>();
 
-function findBookUrl(filename: string): string | undefined {
-  const suffix = `/${filename}`;
-  const key = Object.keys(bookUrls).find((k) => k.endsWith(suffix));
-  return key ? bookUrls[key] : undefined;
+export function getBookUrl(filename: string): string | undefined {
+  const cleaned = filename.trim();
+  if (!cleaned || cleaned.includes('/') || cleaned.includes('\\') || cleaned.includes('..')) {
+    return undefined;
+  }
+  return cdn(`wechat_reading/books/${encodeURIComponent(cleaned)}`);
 }
 
 export async function loadBook(filename: string): Promise<ParsedBook | null> {
   const cached = cache.get(filename);
   if (cached) return cached;
 
-  const url = findBookUrl(filename);
+  const url = getBookUrl(filename);
   if (!url) return null;
 
   let loading = inflight.get(filename);

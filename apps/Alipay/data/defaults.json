@@ -79,7 +79,7 @@
     {
       "id": "tr_today_2",
       "counterpartyName": "转账-正中(刘沐辰)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1525134479668-1bee5c7c6845?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1525134479668.jpg",
       "delta": -200,
       "timestamp": "-5h20m",
       "displayTitle": "转账-正中(刘沐辰)",
@@ -192,7 +192,7 @@
     {
       "id": "tr_20260216_1",
       "counterpartyName": "转账-浩杰(李浩杰)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1599566150163.jpg",
       "delta": -520,
       "timestamp": "-14d",
       "displayTitle": "转账-浩杰(李浩杰)",
@@ -205,7 +205,7 @@
     {
       "id": "tr_20260215_1",
       "counterpartyName": "转账-阿明(张明)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1506794778202.jpg",
       "delta": 520,
       "timestamp": "2026-02-15 10:30:00",
       "displayTitle": "转账-阿明",
@@ -248,7 +248,7 @@
     {
       "id": "tr_20260205_1",
       "counterpartyName": "转账-小丽(李丽)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1544723795-3fb6469f5b39?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1544723795.jpg",
       "delta": -88.8,
       "timestamp": "2026-02-05 15:45:00",
       "displayTitle": "转账-小丽(李丽)",
@@ -329,7 +329,7 @@
     {
       "id": "tr_20260124_1",
       "counterpartyName": "转账-老王(王建国)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1524504388940.jpg",
       "delta": -300,
       "timestamp": "2026-01-24 00:00:00",
       "displayTitle": "转账-老王(王建国)",
@@ -369,7 +369,7 @@
     {
       "id": "tr_20260115_1",
       "counterpartyName": "转账-正中(刘沐辰)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1525134479668-1bee5c7c6845?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1525134479668.jpg",
       "delta": -2500,
       "timestamp": "2026-01-15 19:10:00",
       "displayTitle": "转账-正中(刘沐辰)",
@@ -382,7 +382,7 @@
     {
       "id": "tr_20260112_1",
       "counterpartyName": "转账-Hui(林若溪)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1500530855697.jpg",
       "delta": -0.01,
       "timestamp": "2026-01-12 08:40:00",
       "displayTitle": "转账-Hui(林若溪)",
@@ -395,7 +395,7 @@
     {
       "id": "tr_20260112_2",
       "counterpartyName": "转账-Hui",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1500530855697.jpg",
       "delta": 2500,
       "timestamp": "2026-01-12 08:39:07",
       "displayTitle": "转账-Hui",
@@ -487,7 +487,7 @@
     {
       "id": "tr_20250916_1",
       "counterpartyName": "转账-浩杰(李浩杰)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1599566150163.jpg",
       "delta": -128.5,
       "timestamp": "2025-09-16 14:30:00",
       "displayTitle": "转账-浩杰(李浩杰)",
@@ -500,7 +500,7 @@
     {
       "id": "tr_20250802_1",
       "counterpartyName": "转账-于奶奶",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1544005313.jpg",
       "delta": -100,
       "timestamp": "2025-08-02 10:30:00",
       "displayTitle": "转账-于奶奶",
@@ -556,7 +556,7 @@
     {
       "id": "tr_20260105_1",
       "counterpartyName": "转账-Hui",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1500530855697.jpg",
       "delta": 1200,
       "timestamp": "2026-01-05 09:46:40",
       "displayTitle": "转账-Hui",
@@ -702,7 +702,7 @@
     {
       "id": "tr_20250214_1",
       "counterpartyName": "转账-小丽(李丽)",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1544723795-3fb6469f5b39?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1544723795.jpg",
       "delta": -88.8,
       "timestamp": "2025-02-14 12:00:00",
       "displayTitle": "转账-小丽(李丽)",
@@ -843,7 +843,7 @@
     {
       "id": "tr_20240520_1",
       "counterpartyName": "转账-Hui",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1500530855697.jpg",
       "delta": 300,
       "timestamp": "2024-05-20 00:00:00",
       "displayTitle": "转账-Hui",
@@ -869,7 +869,7 @@
     {
       "id": "tr_20240318_1",
       "counterpartyName": "转账-于奶奶",
-      "counterpartyAvatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
+      "counterpartyAvatar": "/cdn/alipay/media/avatar-1544005313.jpg",
       "delta": -200,
       "timestamp": "2024-03-18 00:00:00",
       "displayTitle": "转账-于奶奶",
@@ -1008,7 +1008,7 @@
       "kind": "person",
       "contactId": "6",
       "name": "正中",
-      "avatar": "https://images.unsplash.com/photo-1525134479668-1bee5c7c6845?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1525134479668.jpg",
       "lastContent": "我到了，你下楼吗？",
       "lastTimestamp": "-5h",
       "lastReadAt": "-1d2h57m"
@@ -1018,7 +1018,7 @@
       "kind": "person",
       "contactId": "7",
       "name": "Hui",
-      "avatar": "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1500530855697.jpg",
       "lastContent": "[转账]已收到 0.01 元",
       "lastTimestamp": "-2d4h",
       "lastReadAt": "-2d6h"
@@ -1036,7 +1036,7 @@
       "kind": "person",
       "contactId": "1",
       "name": "浩杰",
-      "avatar": "https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1599566150163.jpg",
       "lastContent": "明天开会记得带电脑",
       "lastTimestamp": "-7m",
       "lastReadAt": "-7m"
@@ -1054,7 +1054,7 @@
       "kind": "person",
       "contactId": "3",
       "name": "阿明",
-      "avatar": "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1506794778202.jpg",
       "lastContent": "[转账]给你转了 520 元",
       "lastTimestamp": "-2d",
       "lastReadAt": "-2d3h59m"
@@ -1084,7 +1084,7 @@
       "kind": "person",
       "contactId": "4",
       "name": "小丽",
-      "avatar": "https://images.unsplash.com/photo-1544723795-3fb6469f5b39?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1544723795.jpg",
       "lastContent": "周末一起吃饭吗？",
       "lastTimestamp": "-7d",
       "lastReadAt": 0
@@ -1094,7 +1094,7 @@
       "kind": "person",
       "contactId": "5",
       "name": "老王",
-      "avatar": "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1524504388940.jpg",
       "lastContent": "转账备注写一下发票抬头",
       "lastTimestamp": "-8d",
       "lastReadAt": "-8d"
@@ -1140,7 +1140,7 @@
       "kind": "person",
       "contactId": "8",
       "name": "于奶奶",
-      "avatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1544005313.jpg",
       "lastContent": "[蚂蚁庄园]我帮你喂了饲料哦",
       "lastTimestamp": "2025-08-02 10:30:00",
       "lastReadAt": "2025-08-01 12:00:00"
@@ -1266,7 +1266,7 @@
       "phone": "13256784311",
       "account": "13256784311",
       "info": "李浩杰",
-      "avatar": "https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1599566150163.jpg",
       "verified": true,
       "gender": "male"
     },
@@ -1286,7 +1286,7 @@
       "phone": "13512341234",
       "account": "13512341234",
       "info": "张明",
-      "avatar": "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&q=80"
+      "avatar": "/cdn/alipay/media/avatar-1506794778202.jpg"
     },
     {
       "id": "4",
@@ -1294,7 +1294,7 @@
       "phone": "13856785678",
       "account": "13856785678",
       "info": "李丽",
-      "avatar": "https://images.unsplash.com/photo-1544723795-3fb6469f5b39?auto=format&fit=crop&w=200&q=80"
+      "avatar": "/cdn/alipay/media/avatar-1544723795.jpg"
     },
     {
       "id": "5",
@@ -1302,7 +1302,7 @@
       "phone": "15990129012",
       "account": "15990129012",
       "info": "王建国",
-      "avatar": "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=200&q=80"
+      "avatar": "/cdn/alipay/media/avatar-1524504388940.jpg"
     },
     {
       "id": "6",
@@ -1310,7 +1310,7 @@
       "phone": "18234567821",
       "account": "18234567821",
       "info": "刘沐辰",
-      "avatar": "https://images.unsplash.com/photo-1525134479668-1bee5c7c6845?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1525134479668.jpg",
       "verified": true,
       "gender": "male"
     },
@@ -1320,7 +1320,7 @@
       "phone": "17756789066",
       "account": "17756789066",
       "info": "林若溪",
-      "avatar": "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1500530855697.jpg",
       "verified": true,
       "gender": "female"
     },
@@ -1330,7 +1330,7 @@
       "phone": "13945678909",
       "account": "13945678909",
       "info": "于桂兰",
-      "avatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
+      "avatar": "/cdn/alipay/media/avatar-1544005313.jpg",
       "verified": false,
       "gender": "female"
     },

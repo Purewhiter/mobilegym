@@ -126,11 +126,23 @@ export const ReaderPage: React.FC = () => {
         setLoading(false);
 
         if (found?.contentSource) {
+            let cancelled = false;
             setLoading(true);
-            loadBook(found.contentSource).then(parsed => {
-                setParsedBook(parsed);
-                setLoading(false);
-            });
+            loadBook(found.contentSource)
+                .then(parsed => {
+                    if (cancelled) return;
+                    setParsedBook(parsed);
+                    setLoading(false);
+                })
+                .catch(err => {
+                    console.error('Failed to load book content', found.contentSource, err);
+                    if (cancelled) return;
+                    setParsedBook(null);
+                    setLoading(false);
+                });
+            return () => {
+                cancelled = true;
+            };
         }
     }, [bookId]);
 

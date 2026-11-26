@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { WmrRenderer } from '../../../os/wmr/WmrRenderer';
 import {
-  WEATHER_BACKGROUND_WMR_BUNDLE,
+  WEATHER_BACKGROUND_WMR_BASE_URL,
   WEATHER_BACKGROUND_WMR_PREVIEW_URL,
 } from '../wmr/weatherBackgroundBundle';
 import { useWeatherStore } from '../state';
@@ -40,7 +40,7 @@ export const WeatherDynamicBackground: React.FC<WeatherDynamicBackgroundProps> =
     >
       <WmrRenderer
         key={resolvedCityId}
-        bundleSource={WEATHER_BACKGROUND_WMR_BUNDLE}
+        xmlBaseUrl={WEATHER_BACKGROUND_WMR_BASE_URL}
         previewUrl={WEATHER_BACKGROUND_WMR_PREVIEW_URL}
         preferredAspectRatio={9 / 19.5}
         className="h-full w-full pointer-events-none [&>canvas]:!rounded-none [&>div]:!rounded-none"

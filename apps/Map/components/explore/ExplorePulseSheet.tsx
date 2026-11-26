@@ -1,5 +1,8 @@
 import React from 'react';
 import { useMapStrings } from '../../hooks/useMapStrings';
+import { cdn } from '../../../../os/utils/cdn';
+
+const HOTEL_PLACEHOLDER_IMAGE = cdn('map/explore/hotel-placeholder.jpg');
 
 export const ExplorePulseSheet: React.FC<{
   exploreSheetHeight: number;
@@ -42,10 +45,9 @@ export const ExplorePulseSheet: React.FC<{
           <div className="min-w-[220px] rounded-xl bg-app-surface border border-gray-100 shadow-sm p-3">
             <div className="inline-block px-2 py-1 bg-gray-100 rounded text-sm text-gray-700 mb-2">¥428</div>
             <img
-              src="https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=600&q=80"
+              src={HOTEL_PLACEHOLDER_IMAGE}
               alt="hotel"
               loading="lazy"
-              referrerPolicy="no-referrer"
               className="h-56 w-full object-cover rounded mb-2"
             />
             <div className="font-medium text-gray-900">Lavande IcHotel Zhongguancun Renmin University</div>
@@ -54,10 +56,9 @@ export const ExplorePulseSheet: React.FC<{
           <div className="min-w-[220px] rounded-xl bg-app-surface border border-gray-100 shadow-sm p-3">
             <div className="inline-block px-2 py-1 bg-gray-100 rounded text-sm text-gray-700 mb-2">¥567</div>
             <img
-              src="https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=600&q=80"
+              src={HOTEL_PLACEHOLDER_IMAGE}
               alt="hotel"
               loading="lazy"
-              referrerPolicy="no-referrer"
               className="h-56 w-full object-cover rounded mb-2"
             />
             <div className="font-medium text-gray-900">Holiday Inn Zhongguancun</div>

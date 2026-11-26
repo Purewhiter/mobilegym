@@ -1,6 +1,7 @@
 import defaults from './defaults.json';
 import { WECHAT_READING_CONSTANTS } from '../constants';
 import * as TimeService from '../../../os/TimeService';
+import { resolveCdnUrl } from '../../../os/utils/cdn';
 
 // ============================================================
 // 数据时间戳统一解析
@@ -77,10 +78,22 @@ const __homeFinishedBookIds = __finishedBookIds.filter((bookId) => {
   return !(shelfItem && (shelfItem as any).isPrivate === true);
 });
 
+const __resolvedUser = {
+  ...defaults.user,
+  avatar: defaults.user.avatar ? resolveCdnUrl(defaults.user.avatar) : '',
+};
+
+const __resolvedUsers = (defaults.users ?? []).map((u: any) => ({
+  ...u,
+  avatar: u.avatar ? resolveCdnUrl(u.avatar) : '',
+}));
+
 // Build config with derived fields included directly (no post-hoc mutation)
 export const WECHAT_READING_CONFIG = {
   ...WECHAT_READING_CONSTANTS,
   ...defaults,
+  user: __resolvedUser,
+  users: __resolvedUsers,
   shelf: __resolvedShelf,
   bookProgress: __resolvedProgress,
   readingRecords: __resolvedRecords,

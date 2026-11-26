@@ -6,6 +6,8 @@ export const strings = {
 
   // ── 通用 / 状态 ──────────────────────────────────────────────
   loading: '加载中...',
+  load_failed: '天气数据加载失败',
+  retry: '重试',
   locating: '定位中...',
   location_failed: '定位失败',
   unknown_location: '未知位置',

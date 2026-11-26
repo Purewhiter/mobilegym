@@ -149,10 +149,10 @@ function previewFromBundle(name: string, bundle: WeatherBundle | undefined, temp
 }
 
 const WeatherCityManagerPage: React.FC = () => {
-  const { bindNav, bindBack } = useWeatherGestures();
+  const { bindNav, bindBack, bindTap } = useWeatherGestures();
   const s = useAppStrings(strings, stringsEn);
   const weatherState = useWeatherStore();
-  const { data: resolvedEntries } = useWeatherEntries();
+  const { data: resolvedEntries, loading: entriesLoading, error: entriesError, retry: retryEntries } = useWeatherEntries();
   const tempUnit = weatherState.settings.tempUnit;
 
   const setWeatherState = (updater: (prev: typeof weatherState) => typeof weatherState) => {
@@ -297,6 +297,19 @@ const WeatherCityManagerPage: React.FC = () => {
           );
         })}
       </div>
+
+      {Boolean(entriesError) && !entriesLoading && !resolvedEntries && (
+        <div className="absolute inset-x-4 bottom-6 z-30 flex items-center justify-between rounded-2xl bg-[#1a2238]/95 px-4 py-3 text-white shadow-lg">
+          <span className="text-sm text-white/85">{s.load_failed}</span>
+          <button
+            type="button"
+            {...bindTap<HTMLButtonElement>({ kind: 'action', id: 'weather.cityManager.retry' }, { onTrigger: retryEntries })}
+            className="rounded-full bg-white/20 px-4 py-1.5 text-sm font-medium text-white active:bg-white/30"
+          >
+            {s.retry}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

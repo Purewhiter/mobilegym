@@ -14,6 +14,7 @@ import {
 import type { XPost } from '../types';
 import { parseXTimeToMinutes } from '../utils/formatTime';
 import { routes } from '../routes';
+import { cdn } from '../../../os/utils/cdn';
 
 export const PostDetailsPage: React.FC = () => {
   const { id } = useParams();
@@ -56,8 +57,8 @@ export const PostDetailsPage: React.FC = () => {
           id: mockAuthorId,
           name: id.includes('1') ? 'John ter Beek 🌶️' : 'DogeDesigner',
           avatar: id.includes('1')
-            ? 'https://api.dicebear.com/7.x/avataaars/svg?seed=John'
-            : 'https://api.dicebear.com/7.x/avataaars/svg?seed=Doge',
+            ? cdn('x/static/avatar-john.svg')
+            : cdn('x/static/avatar-doge.svg'),
           verified: true,
           following: 100,
           followers: 200,

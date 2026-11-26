@@ -8,6 +8,7 @@ import { useXStrings } from '../hooks/useXStrings';
 import type { XPost, XUser } from '../types';
 import { IcSort } from '../res/icons';
 import { routes } from '../routes';
+import { cdn } from '../../../os/utils/cdn';
 export const PostActivityPage: React.FC = () => {
   const { id } = useParams();
   const posts = useXHydratedPosts();
@@ -35,12 +36,12 @@ export const PostActivityPage: React.FC = () => {
   // Mock retweeter 列表 — 用于"谁转推了这条推文"展示, 不与 base data 关联。
   // 遵守 data contract: id 即 handle (无 @ 前缀), 没有独立的 handle 字段。
   const retweeters = React.useMemo<XUser[]>(() => [
-    { id: '__Ishq_', name: 'Ishq🏵️', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Ishq', verified: true, following: 100, followers: 200 },
-    { id: 'RishiAjnoti', name: 'Rishi Ajnoti', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Rishi', verified: true, bio: 'Creator', following: 50, followers: 300 },
-    { id: 'Aliya562219', name: 'Kira_life 🇺🇸', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Kira', verified: true, bio: 'X Creator | Turning thoughts, life lessons, and powerful quotes into daily inspiration for every soul', following: 120, followers: 400 },
-    { id: 'SherriVermaat', name: 'Sherri', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Sherri', verified: true, bio: 'Passionate about my friends, inspirational quotes, art, MAGA CONSERVATIVE🇺🇸 SAVE AMERICA ✝️ NO DMS', following: 200, followers: 500 },
-    { id: 'sankichi48', name: 'さんきち👍✨', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Sankichi', verified: true, bio: '戦国武将⚔️ 武田信玄の名言', following: 300, followers: 600 },
-    { id: 'CG97POV', name: 'PlayerOneVideogamer', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=PlayerOne', verified: true, bio: '🇺🇸 1st. Gamer!', following: 400, followers: 700 },
+    { id: '__Ishq_', name: 'Ishq🏵️', avatar: cdn('x/static/avatar-ishq.svg'), verified: true, following: 100, followers: 200 },
+    { id: 'RishiAjnoti', name: 'Rishi Ajnoti', avatar: cdn('x/static/avatar-rishi.svg'), verified: true, bio: 'Creator', following: 50, followers: 300 },
+    { id: 'Aliya562219', name: 'Kira_life 🇺🇸', avatar: cdn('x/static/avatar-kira.svg'), verified: true, bio: 'X Creator | Turning thoughts, life lessons, and powerful quotes into daily inspiration for every soul', following: 120, followers: 400 },
+    { id: 'SherriVermaat', name: 'Sherri', avatar: cdn('x/static/avatar-sherri.svg'), verified: true, bio: 'Passionate about my friends, inspirational quotes, art, MAGA CONSERVATIVE🇺🇸 SAVE AMERICA ✝️ NO DMS', following: 200, followers: 500 },
+    { id: 'sankichi48', name: 'さんきち👍✨', avatar: cdn('x/static/avatar-sankichi.svg'), verified: true, bio: '戦国武将⚔️ 武田信玄の名言', following: 300, followers: 600 },
+    { id: 'CG97POV', name: 'PlayerOneVideogamer', avatar: cdn('x/static/avatar-playerone.svg'), verified: true, bio: '🇺🇸 1st. Gamer!', following: 400, followers: 700 },
   ], []);
 
   if (!post) {
@@ -141,7 +142,7 @@ export const PostActivityPage: React.FC = () => {
                 >
                   <div className="flex">
                     <div className="w-10 h-10 rounded-full bg-gray-200 mr-3 overflow-hidden shrink-0">
-                      <XImage src={`https://api.dicebear.com/7.x/avataaars/svg?seed=Quote${i}`} alt="" className="w-full h-full object-cover" />
+                      <XImage src={cdn(`x/static/avatar-quote${i}.svg`)} alt="" className="w-full h-full object-cover" />
                     </div>
                     <div className="flex-1">
                       <div className="flex items-center text-gray-500 text-sm">

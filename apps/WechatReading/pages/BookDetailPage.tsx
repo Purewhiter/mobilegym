@@ -13,6 +13,7 @@ import { useWechatReadingStore } from '../state';
 import { useWechatReadingGestures } from '../hooks/useWechatReadingGestures';
 import { WechatReadingDownloadIcon, WechatReadingFolderIcon, WechatReadingBookshelfIcon } from '../res/icons';
 import { useLocale } from '../../../os/locale';
+import { cdn } from '../../../os/utils/cdn';
 import { useWechatReadingStrings } from '../hooks/useWechatReadingStrings';
 import {
     formatWechatReadingCount,
@@ -192,7 +193,7 @@ export const BookDetailPage: React.FC = () => {
                     <div className="bg-app-surface rounded-xl p-5 shadow-sm">
                         <div className="flex items-center gap-2 mb-3">
                             <div className="w-6 h-6 rounded-full bg-blue-100 overflow-hidden">
-                                <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=smile`} alt="avatar" className="w-full h-full" />
+                                <img src={cdn('wechat_reading/avatars/avatar-smile.svg')} alt="avatar" className="w-full h-full" />
                             </div>
                             <span className="text-xs font-bold text-(--app-c-tw-text-gray-700)">smile</span>
                             <span className="text-(--app-tab-bar-label-size) text-(--app-c-tw-text-gray-400) border border-app-border rounded px-1">☺ {s.book_detail_recommend}</span>

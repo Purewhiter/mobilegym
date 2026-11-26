@@ -146,13 +146,15 @@ function resolveAirQualityColor(category: string) {
 }
 
 const WeatherDailyForecastPage: React.FC = () => {
-  const { bindBack } = useWeatherGestures();
+  const { bindBack, bindTap } = useWeatherGestures();
   const s = useAppStrings(strings, stringsEn);
   const [searchParams] = useSearchParams();
   const weatherState = useWeatherStore();
-  const { data: resolvedEntries } = useWeatherEntries();
+  const { data: resolvedEntries, loading: entriesLoading, error: entriesError, retry: retryEntries } = useWeatherEntries();
   const { tempUnit, windUnit } = weatherState.settings;
   const [fetching, setFetching] = useState(false);
+  const [fetchError, setFetchError] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [airForecastDays, setAirForecastDays] = useState<AirQualityForecastDay[]>([]);
 
   const activeCityId = searchParams.get('cityId') ?? weatherState.selectedCityId;
@@ -174,6 +176,7 @@ const WeatherDailyForecastPage: React.FC = () => {
 
     let cancelled = false;
     setFetching(true);
+    setFetchError(false);
 
     (async () => {
       try {
@@ -190,6 +193,7 @@ const WeatherDailyForecastPage: React.FC = () => {
         }), true);
       } catch (error) {
         console.error('Failed to fetch daily forecast page bundle', error);
+        if (!cancelled) setFetchError(true);
       } finally {
         if (!cancelled) setFetching(false);
       }
@@ -198,7 +202,7 @@ const WeatherDailyForecastPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeCityId, bundle, cityDef]);
+  }, [activeCityId, bundle, cityDef, retryTick]);
 
   useEffect(() => {
     if (!lonLat || resolvedEntry?.airQualityForecast) return;
@@ -281,7 +285,13 @@ const WeatherDailyForecastPage: React.FC = () => {
     };
   }, [days, tempUnit]);
 
-  const isLoading = fetching || (!bundle && activeCityId !== 'located' && !!cityDef);
+  const hasError = !bundle && !fetching && !entriesLoading && (Boolean(entriesError) || fetchError);
+  const isLoading = !hasError && (fetching || entriesLoading || (!bundle && activeCityId !== 'located' && !!cityDef));
+  const handleRetryForecast = () => {
+    setFetchError(false);
+    setRetryTick((n) => n + 1);
+    retryEntries();
+  };
 
   return (
     <div
@@ -310,6 +320,17 @@ const WeatherDailyForecastPage: React.FC = () => {
 
         {isLoading ? (
           <div className="h-64 flex items-center justify-center text-black/45">{s.loading}</div>
+        ) : hasError ? (
+          <div className="h-64 flex flex-col items-center justify-center gap-3 text-black/55">
+            <div>{s.load_failed}</div>
+            <button
+              type="button"
+              {...bindTap<HTMLButtonElement>({ kind: 'action', id: 'weather.dailyForecast.retry' }, { onTrigger: handleRetryForecast })}
+              className="px-5 py-2 rounded-full bg-black/10 text-black/80 text-sm font-medium active:bg-black/15"
+            >
+              {s.retry}
+            </button>
+          </div>
         ) : !days.length ? (
           <div className="h-64 flex items-center justify-center text-black/45">{s.unknown_city}</div>
         ) : (

@@ -11,7 +11,14 @@ import { useWeatherStore } from '../state';
 
 const EMPTY_ARGS: Record<string, unknown> = {};
 
-export function useWeatherEntries() {
+export interface WeatherEntriesQueryResult {
+  data: Record<string, ResolvedWeatherEntry> | undefined;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+}
+
+export function useWeatherEntries(): WeatherEntriesQueryResult {
   const query = useDeviceQuery<Record<string, ResolvedWeatherEntry>>('weather', 'entries', EMPTY_ARGS, true);
   const locatedCoords = useWeatherStore(state => state.bundlesByCityId.located?.lonLat);
   const data = useMemo(() => {
@@ -20,7 +27,12 @@ export function useWeatherEntries() {
     const { located: _previous, ...cities } = query.data;
     return cities;
   }, [locatedCoords, query.data]);
-  return { ...query, data };
+  return {
+    data,
+    loading: query.loading,
+    error: query.error,
+    retry: query.retry,
+  };
 }
 
 export async function preload(): Promise<void> {

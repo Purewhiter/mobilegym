@@ -79,6 +79,7 @@ interface CityWeatherData {
   minutelySummary: string;
   minutelySub: string;
   loading: boolean;
+  error?: boolean;
 }
 
 const isCompleteBundle = (b: WeatherBundle | undefined | null): b is WeatherBundle =>
@@ -95,6 +96,7 @@ const emptyCityWeatherData = (locationName: string): CityWeatherData => ({
   minutelySummary: '',
   minutelySub: '',
   loading: true,
+  error: false,
 });
 
 const cityWeatherDataFromBundle = (locationName: string, bundle: WeatherBundle): CityWeatherData => ({
@@ -108,6 +110,7 @@ const cityWeatherDataFromBundle = (locationName: string, bundle: WeatherBundle):
   minutelySummary: bundle.minutely?.summary || '',
   minutelySub: bundle.minutely?.summary ? 'safe_to_go_out' : '',
   loading: false,
+  error: false,
 });
 
 // 城市卡片内容组件（只包含下方卡片部分）
@@ -115,15 +118,33 @@ interface CityCardsProps {
   data: CityWeatherData;
   forecastButtonProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   warningRef?: React.Ref<HTMLDivElement>;
+  onRetry?: () => void;
 }
 
-const CityCards: React.FC<CityCardsProps> = ({ data, forecastButtonProps, warningRef }) => {
+const CityCards: React.FC<CityCardsProps> = ({ data, forecastButtonProps, warningRef, onRetry }) => {
   const s = useAppStrings(strings, stringsEn);
+  const { bindTap } = useWeatherGestures();
   const localizedMinutelySummary = getLocalizedMinutelySummary(data.minutelySummary, s);
   if (data.loading) {
     return (
       <div className="w-full flex-shrink-0 self-start flex items-center justify-center py-20 text-white/60 snap-center">
         {s.loading}
+      </div>
+    );
+  }
+  if (data.error || !data.weatherNow) {
+    return (
+      <div className="w-full flex-shrink-0 self-start flex flex-col items-center justify-center gap-3 py-20 px-6 text-white/80 snap-center">
+        <div className="text-sm">{s.load_failed}</div>
+        {onRetry && (
+          <button
+            type="button"
+            {...bindTap<HTMLButtonElement>({ kind: 'action', id: 'weather.entries.retry' }, { onTrigger: onRetry })}
+            className="px-5 py-2 rounded-full bg-white/20 backdrop-blur-md text-white text-sm font-medium active:bg-white/30"
+          >
+            {s.retry}
+          </button>
+        )}
       </div>
     );
   }
@@ -230,7 +251,8 @@ const WeatherContent: React.FC = () => {
   const s = useAppStrings(strings, stringsEn);
 
   const weatherState = useWeatherStore();
-  const { data: resolvedEntries, loading: entriesLoading } = useWeatherEntries();
+  const { data: resolvedEntries, loading: entriesLoading, error: entriesError, retry: retryEntries } = useWeatherEntries();
+  const [cityFetchRetryNonce, setCityFetchRetryNonce] = useState(0);
   const tempUnit = weatherState.settings.tempUnit;
   const savedCities = weatherState.savedCities;
 
@@ -276,6 +298,7 @@ const WeatherContent: React.FC = () => {
   // 定位页"取定位失败"的提示文案。仅 located 有这个特殊 UX——
   // saved cities fetch 失败时直接停留在空态卡片，没有专门的失败文案。
   const [locatedFailureMessage, setLocatedFailureMessage] = useState<string | null>(null);
+  const inflightCityIdsRef = useRef<Set<string>>(new Set());
 
   const markLoading = useCallback((cityId: string) => {
     setLoadingCityIds(prev => {
@@ -308,10 +331,12 @@ const WeatherContent: React.FC = () => {
       }
     }
     if (locatedFailureMessage) {
-      return { ...emptyCityWeatherData(locatedFailureMessage), loading: false };
+      return { ...emptyCityWeatherData(locatedFailureMessage), loading: false, error: true };
     }
-    return { ...emptyCityWeatherData(s.locating), loading: loadingCityIds.has('located') };
-  }, [weatherState.bundlesByCityId, resolvedEntries, entriesLoading, loadingCityIds, locatedFailureMessage, s.locating]);
+    const queryFailed = Boolean(entriesError) && !entriesLoading;
+    const isLoading = loadingCityIds.has('located');
+    return { ...emptyCityWeatherData(s.locating), loading: isLoading, error: queryFailed && !isLoading };
+  }, [weatherState.bundlesByCityId, resolvedEntries, entriesLoading, entriesError, loadingCityIds, locatedFailureMessage, s.locating]);
 
   // 派生：已添加城市的 UI 数据（直接走 device server 预加载/合并结果，无二次物化）。
   const citiesData = useMemo<CityWeatherData[]>(() => {
@@ -322,9 +347,13 @@ const WeatherContent: React.FC = () => {
       if (mergedBundle) {
         return cityWeatherDataFromBundle(city.name, mergedBundle);
       }
-      return { ...emptyCityWeatherData(city.name), loading: loadingCityIds.has(city.id) || entriesLoading };
+      const queryFailed = Boolean(entriesError) && !entriesLoading;
+      const isLoading = queryFailed
+        ? inflightCityIdsRef.current.has(city.id)
+        : (loadingCityIds.has(city.id) || entriesLoading);
+      return { ...emptyCityWeatherData(city.name), loading: isLoading, error: queryFailed || !isLoading };
     });
-  }, [savedCities, weatherState.bundlesByCityId, resolvedEntries, entriesLoading, loadingCityIds]);
+  }, [savedCities, weatherState.bundlesByCityId, resolvedEntries, entriesLoading, entriesError, loadingCityIds]);
 
   // 所有页面数据
   const allPagesData = [locationData, ...citiesData];
@@ -469,9 +498,18 @@ const WeatherContent: React.FC = () => {
     });
   }, [currentIndex, revalidateLocated]);
 
+  const handleRetryWeather = useCallback(() => {
+    retryEntries();
+    if (currentIndex === 0) {
+      setLocatedFailureMessage(null);
+      void revalidateLocated();
+    } else {
+      setCityFetchRetryNonce(n => n + 1);
+    }
+  }, [retryEntries, currentIndex, revalidateLocated]);
+
   // 按需获取"已添加城市"的天气：用户滑到该城市页面时才加载/刷新
   // currentIndex: 0 = 定位页, 1+ = savedCities[currentIndex - 1]
-  const inflightCityIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (currentIndex <= 0) return; // 定位页由上面的 effect 处理
     const cityIdx = currentIndex - 1;
@@ -498,13 +536,13 @@ const WeatherContent: React.FC = () => {
         }
       } catch (error) {
         console.error(`Failed to fetch weather for ${city.name}`, error);
-        // 失败时不显式标记 failure；clearLoading 把 spinner 收掉，render 派生回到空态卡片
+        // 失败时不显式标记 failure；clearLoading 把 spinner 收掉，render 派生回到重试态
       } finally {
         inflightCityIdsRef.current.delete(city.id);
         clearLoading(city.id);
       }
     })();
-  }, [currentIndex, fetchCityWeather, savedCities, weatherState.bundlesByCityId, markLoading, clearLoading]);
+  }, [currentIndex, fetchCityWeather, savedCities, weatherState.bundlesByCityId, markLoading, clearLoading, cityFetchRetryNonce]);
 
   // 监听水平滚动容器
   const handleHorizontalScroll = useCallback(() => {
@@ -921,6 +959,7 @@ const WeatherContent: React.FC = () => {
               data={pageData}
               forecastButtonProps={bindNav(routes.forecastDaily, { search: { cityId: idx === 0 ? 'located' : savedCities[idx - 1]?.id ?? 'located' } })}
               warningRef={idx === currentIndex ? activeWarningRef : undefined}
+              onRetry={handleRetryWeather}
             />
           ))}
         </div>

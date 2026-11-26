@@ -2,9 +2,9 @@
 # Package mobilegym-data into whitelisted release archives suitable for GitHub Releases.
 #
 # GitHub Releases enforces a 2 GiB (2,147,483,648 B) per-asset cap. Starting with
-# data-v0.2.0, adding mirrored X and Reddit media pushes the full dataset to ~2.9 GB,
+# data-v0.2.0, adding mirrored X and Reddit media pushes the full dataset to ~3.0 GB,
 # so it is split into two self-contained archives that both extract into `mobilegym-data/`:
-#   - mobilegym-data-v<VER>-core.tar.gz   (bilibili, ebay, map/cache, map/vector, redbook, spotify, themes, wallpapers, docs)
+#   - mobilegym-data-v<VER>-core.tar.gz   (alipay, bilibili, ebay, ime, map/{cache,explore,vector}, redbook, spotify, themes, wallpapers, weather, wechat_reading, docs)
 #   - mobilegym-data-v<VER>-social.tar.gz (x, reddit)
 #
 # Only explicitly whitelisted paths are packed; local/private files such as
@@ -42,14 +42,19 @@ CORE_ITEMS=(
   "mobilegym-data/LICENSE"
   "mobilegym-data/DISCLAIMER.md"
   "mobilegym-data/NOTICE"
+  "mobilegym-data/alipay"
   "mobilegym-data/bilibili"
   "mobilegym-data/ebay"
+  "mobilegym-data/ime"
   "mobilegym-data/map/cache"
+  "mobilegym-data/map/explore"
   "mobilegym-data/map/vector"
   "mobilegym-data/redbook"
   "mobilegym-data/spotify"
   "mobilegym-data/themes"
   "mobilegym-data/wallpapers"
+  "mobilegym-data/weather"
+  "mobilegym-data/wechat_reading"
 )
 
 SOCIAL_ITEMS=(

@@ -15,8 +15,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AppContext, AppModule, Catalog } from '../../../device/engine';
+import { DeviceError, type AppContext, type AppModule, type Catalog } from '../../../device/engine';
 import { mediaResolver } from '../../../device/media';
+import { resolveCdnUrlWithBase } from '../../../os/utils/cdn';
 import { getUserAvatar, processPosts } from '../data/catalog';
 import type { RedditUser } from '../state';
 import type { Comment, RedditCommentsOverlay, RedditPost, RedditPostsOverlay, RedditSettings } from '../types';
@@ -51,6 +52,8 @@ export const REDDIT_STATE_KEYS = [
   'user', 'posts', 'comments', 'chatThreads', 'chatReplies', 'settings',
 ] as const satisfies readonly (keyof RedditDeviceState)[];
 
+const ALLOWED_REDDIT_STATE_KEYS = new Set<string>(REDDIT_STATE_KEYS);
+
 const DEFAULT_USERNAME = 'Embarrassed_Fee8630';
 
 // ── Catalog ─────────────────────────────────────────────────────────
@@ -68,9 +71,13 @@ interface RedditCatalogExtras {
 
 const APP_ASSETS = '/@app-assets/';
 
-/** `/@app-assets/...` → the same URL under the deployment base (the page bundle gets this rewrite at build time). */
-const rebase = (url: string | undefined, appAssetsBase: string) =>
-  (url?.startsWith(APP_ASSETS) ? appAssetsBase + url.slice(APP_ASSETS.length) : url);
+/** Rebase `/cdn/...` onto `cdnBase` and `/@app-assets/...` onto `appAssetsBase`. */
+const rebaseMediaUrl = (url: string | undefined, appAssetsBase: string, cdnBase: string): string | undefined => {
+  if (!url) return url;
+  if (url.startsWith('/cdn/')) return resolveCdnUrlWithBase(url, cdnBase);
+  if (url.startsWith(APP_ASSETS)) return appAssetsBase + url.slice(APP_ASSETS.length);
+  return url;
+};
 
 function loadCatalog(root: string, appAssetsBase: string, cdnBase: string): Catalog {
   const dataDir = join(root, 'apps', 'Reddit', 'data');
@@ -88,8 +95,8 @@ function loadCatalog(root: string, appAssetsBase: string, cdnBase: string): Cata
       ...post,
       image: localImage(post.image),
       images: post.images?.map((url) => localImage(url)!),
-      authorAvatar: rebase(post.authorAvatar, appAssetsBase),
-      subredditIcon: rebase(post.subredditIcon, appAssetsBase),
+      authorAvatar: rebaseMediaUrl(post.authorAvatar, appAssetsBase, cdnBase),
+      subredditIcon: rebaseMediaUrl(post.subredditIcon, appAssetsBase, cdnBase),
     } as RedditPost;
   });
 
@@ -165,7 +172,7 @@ function addOwnComment(ctx: Ctx, comment: Comment): void {
 
 const chatList = (value: unknown): ChatMessage[] => (Array.isArray(value) ? value : []);
 
-function createCommands(appAssetsBase: string): AppModule<RedditDeviceState>['commands'] {
+function createCommands(appAssetsBase: string, cdnBase: string): AppModule<RedditDeviceState>['commands'] {
   return {
   updateSettings(ctx, [settingsPatch]) {
     patch(ctx, { settings: { ...ctx.state.settings, ...(settingsPatch as Partial<RedditSettings>) } });
@@ -287,7 +294,7 @@ function createCommands(appAssetsBase: string): AppModule<RedditDeviceState>['co
       user: {
         ...user,
         username: newUsername,
-        avatar: avatarImage || rebase(getUserAvatar(newUsername), appAssetsBase) || user.avatar,
+        avatar: avatarImage || rebaseMediaUrl(getUserAvatar(newUsername), appAssetsBase, cdnBase) || user.avatar,
         bio: String(bio ?? '').trim(),
         bannerImage: bannerImage || user.bannerImage || '',
       },
@@ -424,13 +431,19 @@ export function createRedditModule(options: { appAssetsBase: string; cdnBase: st
     materialize() {},
     exportState: ctx => ctx.state,
     importState(raw) {
-      if (!raw || typeof raw !== 'object') throw new Error('reddit state must be an object');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new DeviceError(400, 'reddit state must be an object');
+      }
       const source = raw as Record<string, unknown>;
+      const unknown = Object.keys(source).filter((k) => !ALLOWED_REDDIT_STATE_KEYS.has(k));
+      if (unknown.length > 0) {
+        throw new DeviceError(400, `reddit state has unsupported key(s): ${unknown.join(', ')}`);
+      }
       const state: Record<string, unknown> = {};
       for (const key of REDDIT_STATE_KEYS) state[key] = source[key];
       return state as unknown as RedditDeviceState;
     },
-    commands: createCommands(options.appAssetsBase),
+    commands: createCommands(options.appAssetsBase, options.cdnBase),
     queries,
   };
 }

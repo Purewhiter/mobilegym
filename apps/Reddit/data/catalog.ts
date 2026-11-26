@@ -5,23 +5,28 @@
  * Vite imports. Avatar and subreddit icon files come from `assetLists.json`.
  */
 
+import { cdn } from '../../../os/utils/cdn';
 import ASSET_LISTS from './assetLists.json';
 import type { RedditPost } from '../types';
 
 const APP_ASSETS = '/@app-assets/Reddit/';
 
-/** App-owned asset path → stable URL; absolute paths and URLs pass through. */
+/** App-owned UI asset path → stable URL; absolute paths and URLs pass through. */
 export const asset = (raw: unknown): string => {
   const s = String(raw ?? '').trim();
   return (!s || s.startsWith('/') || s.startsWith('http')) ? s : `${APP_ASSETS}${s}`;
 };
 
-export const AVATAR_SOURCES: string[] = ASSET_LISTS.avatars.map((file) => asset(`avatars/${file}`));
+/** Content media hosted under `mobilegym-data/reddit/` and served via `/cdn/`. */
+export const redditCdnAsset = (subpath: string): string =>
+  cdn(`reddit/${subpath.replace(/^\/+/, '')}`);
+
+export const AVATAR_SOURCES: string[] = ASSET_LISTS.avatars.map((file) => redditCdnAsset(`avatars/${file}`));
 
 export const SUBREDDIT_ICON_SOURCES: Record<string, string> = Object.fromEntries(
   ASSET_LISTS.subredditIcons.map((file) => [
     `r/${file.replace(/^subreddit_/, '').replace(/\.(png|jpg|jpeg)$/, '')}`,
-    asset(`subreddit_icons/${file}`),
+    redditCdnAsset(`subreddit_icons/${file}`),
   ]),
 );
 
@@ -52,6 +57,8 @@ export const getUserAvatar = (usernameLike: unknown): string | undefined => {
 const normalizeSubredditIconPath = (raw: unknown): string | undefined => {
   const s = String(raw ?? '').trim();
   if (!s) return undefined;
+  if (s.startsWith('/reddit/subreddit_icons/')) return redditCdnAsset(s.slice('/reddit/'.length));
+  if (s.startsWith('subreddit_icons/') || s.startsWith('avatars/')) return redditCdnAsset(s);
   const resolved = asset(s);
   return resolved !== s ? resolved : asset('basic/icon_comment.png');
 };

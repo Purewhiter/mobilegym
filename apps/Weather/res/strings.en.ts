@@ -5,6 +5,8 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
 
   // ── Common / Status ─────────────────────────────────────────
   loading: 'Loading...',
+  load_failed: 'Failed to load weather data',
+  retry: 'Retry',
   locating: 'Locating...',
   location_failed: 'Location failed',
   unknown_location: 'Unknown location',

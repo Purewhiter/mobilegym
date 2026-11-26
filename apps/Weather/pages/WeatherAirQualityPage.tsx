@@ -72,11 +72,11 @@ const MOCK_NEARBY_STATIONS: NearbyStation[] = [
 ];
 
 const WeatherAirQualityPage: React.FC = () => {
-  const { bindBack } = useWeatherGestures();
+  const { bindBack, bindTap } = useWeatherGestures();
   const s = useAppStrings(strings, stringsEn);
   const [searchParams] = useSearchParams();
   const weatherState = useWeatherStore();
-  const { data: resolvedEntries } = useWeatherEntries();
+  const { data: resolvedEntries, loading: entriesLoading, error: entriesError, retry: retryEntries } = useWeatherEntries();
 
   const activeCityId = searchParams.get('cityId') ?? weatherState.selectedCityId;
   const storedEntry = weatherState.bundlesByCityId[activeCityId];
@@ -116,6 +116,7 @@ const WeatherAirQualityPage: React.FC = () => {
   const maxBarAqi = useMemo(() => Math.max(...hourlyData.map(h => h.aqi), 100), [hourlyData]);
 
   if (!airQuality) {
+    const showRetry = Boolean(entriesError) || !entriesLoading;
     return (
       <div
         className="flex flex-col h-full bg-[#f3f3f3] text-black pt-10"
@@ -131,7 +132,18 @@ const WeatherAirQualityPage: React.FC = () => {
             <IcNavBack size={24} />
           </button>
         </div>
-        <div className="flex-1 flex items-center justify-center text-black/45">{s.loading}</div>
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-black/55">
+          <div>{showRetry ? s.load_failed : s.loading}</div>
+          {showRetry && (
+            <button
+              type="button"
+              {...bindTap<HTMLButtonElement>({ kind: 'action', id: 'weather.airQuality.retry' }, { onTrigger: retryEntries })}
+              className="px-5 py-2 rounded-full bg-black/10 text-black/80 text-sm font-medium active:bg-black/15"
+            >
+              {s.retry}
+            </button>
+          )}
+        </div>
       </div>
     );
   }

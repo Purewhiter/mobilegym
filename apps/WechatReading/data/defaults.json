@@ -42,7 +42,7 @@
     {
       "id": "user_508",
       "name": "508",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=508",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-508.svg",
       "gender": "男",
       "introduction": "这个人很懒，什么都没有留下",
       "signature": "",
@@ -91,7 +91,7 @@
     {
       "id": "user_blank",
       "name": "blank.",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=blank",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-blank.svg",
       "gender": "男",
       "introduction": "学习使人快乐",
       "signature": "学习使人快乐",
@@ -110,7 +110,7 @@
     {
       "id": "user_xiaohong",
       "name": "小红",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=xiaohong",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-xiaohong.svg",
       "gender": "女",
       "introduction": "爱美食爱生活",
       "signature": "",
@@ -127,7 +127,7 @@
     {
       "id": "user_zhangwei",
       "name": "张伟",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=zhangwei",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-zhangwei.svg",
       "gender": "男",
       "introduction": "海内存知己",
       "signature": "海内存知己",
@@ -146,7 +146,7 @@
     {
       "id": "user_wangfang",
       "name": "王芳",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=wangfang",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-wangfang.svg",
       "gender": "女",
       "introduction": "平凡的世界",
       "signature": "平凡的世界",
@@ -166,7 +166,7 @@
     {
       "id": "user_lina",
       "name": "李娜",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=lina",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-lina.svg",
       "gender": "女",
       "introduction": "花开富贵",
       "signature": "花开富贵",
@@ -183,7 +183,7 @@
     {
       "id": "user_liuyang",
       "name": "刘浪",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=liuyang",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-liuyang.svg",
       "gender": "男",
       "introduction": "仰望星空",
       "signature": "仰望星空",
@@ -200,7 +200,7 @@
     {
       "id": "user_chenjing",
       "name": "陈静",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=chenjing",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-chenjing.svg",
       "gender": "女",
       "introduction": "静以修身",
       "signature": "静以修身",
@@ -221,7 +221,7 @@
     {
       "id": "user_yangjie",
       "name": "杨杰",
-      "avatar": "https://api.dicebear.com/7.x/avataaars/svg?seed=yangjie",
+      "avatar": "/cdn/wechat_reading/avatars/avatar-yangjie.svg",
       "gender": "男",
       "introduction": "志存高远",
       "signature": "志存高远",

@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import { routes } from '../routes';
 import type { EditableProfileField } from './EditProfileFieldPage';
+import { cdn } from '../../../os/utils/cdn';
 export const EditProfilePage: React.FC = () => {
   const s = useRedBookStrings();
   const { user, updateUser } = useRedBookStore(useShallow(s => ({ user: s.user, updateUser: s.updateUser })));
@@ -100,7 +101,7 @@ export const EditProfilePage: React.FC = () => {
               />
               <ListItem
                 label={s.cover_image}
-                imagePreview={user.userCover || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=100'}
+                imagePreview={user.userCover || cdn('redbook/profile/default-cover.jpg')}
                 isLast
                 bind={editImage('cover')}
               />

@@ -1,3 +1,5 @@
+import { cdn } from '../utils/cdn';
+
 export type PinyinDictJson = Record<string, string[]>;
 
 let cache: PinyinDictJson | null = null;
@@ -6,7 +8,7 @@ let loadAttempted = false;
 let loadFailed = false;
 
 /**
- * Load prebuilt dictionary from `/ime/pinyin_dict.json`.
+ * Load prebuilt dictionary from `mobilegym-data/ime/pinyin_dict.json` via CDN (`/cdn/ime/pinyin_dict.json`).
  * - Returns null if not available (so IME can fall back to the built-in dict).
  * - Only attempts to load once; subsequent calls return cached result.
  */
@@ -23,7 +25,7 @@ export function loadPinyinDict(): Promise<PinyinDictJson | null> {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 5000);
 
-      const res = await fetch(`${import.meta.env.BASE_URL}ime/pinyin_dict.json`, {
+      const res = await fetch(cdn('/ime/pinyin_dict.json'), {
         cache: 'force-cache' as RequestCache,
         signal: controller.signal,
       });

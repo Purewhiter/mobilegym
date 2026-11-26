@@ -6,6 +6,7 @@ import { getWechatReadingBookById, getWechatReadingUserById, useWechatReadingSto
 import { useWechatReadingGestures } from '../hooks/useWechatReadingGestures';
 import { BADGE_COLOR_MAP } from '../constants';
 import { useLocale } from '../../../os/locale';
+import { cdn, resolveCdnUrl } from '../../../os/utils/cdn';
 import { useWechatReadingStrings } from '../hooks/useWechatReadingStrings';
 import {
     formatWechatReadingDuration,
@@ -60,7 +61,7 @@ export const UserProfilePage: React.FC = () => {
 
             <div className="px-6 flex flex-col items-center pt-2 pb-6">
                 <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-white shadow-md relative mb-4">
-                    <img src={targetUser.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=fallback'} alt={targetUser.name} className="w-full h-full object-cover" />
+                    <img src={targetUser.avatar ? resolveCdnUrl(targetUser.avatar) : cdn('wechat_reading/avatars/avatar-fallback.svg')} alt={targetUser.name} className="w-full h-full object-cover" />
                 </div>
 
                 <h1 className="text-2xl font-black text-(--app-c-tw-text-slate-900) mb-2">{targetUser.name}</h1>
