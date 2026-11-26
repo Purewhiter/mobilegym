@@ -1,4 +1,4 @@
-import { registerStateAdapter } from '../../os/createAppStore';
+import { registerStateAdapter } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { COMPASS_CONFIG, getDirectionText } from './data';
 import { getCurrentPosition } from '../../os/LocationService';

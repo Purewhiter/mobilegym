@@ -1,4 +1,4 @@
-import { memoSelector, registerStateAdapter } from '../../os/createAppStore';
+import { memoSelector, registerStateAdapter } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { fromTimestamp, now as timeNow } from '../../os/TimeService';
 import {

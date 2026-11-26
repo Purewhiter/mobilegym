@@ -34,12 +34,12 @@ This is the simulated Android system. It hosts everything else.
 | `BackDispatcher.ts` | Priority-based back-key dispatch (PermissionDialog > Shade > Keyboard > App > Launcher). |
 | `IntentResolver.ts` | Intent matching, chooser dialogs, `startActivityForResult`. |
 | `AppNavigatorRegistry.ts` | Event-driven registration of app navigators so the OS can route `openApp(id, route)`. |
-| `OsStateStore.ts` | Unified data model — settings (`global` / `system`), hardware (battery/wifi/sensors), permissions, preferences (per-app settings live in `apps.<appId>.settings`). Persisted to `localStorage` as `os_state`. |
+| `OsStateStore.ts` | Unified data model — settings (`global` / `system`), hardware (battery/wifi/sensors), permissions, preferences (per-app settings live in `apps.<appId>.settings`). Persisted in the device server session as `os_state`. |
 | `managers/` | Write-side facades that wrap constraint logic (e.g. airplane-mode cascades wifi/bt/cellular off, brightness clamps to display range). |
 | `providers/` | Shared content data (contacts, SMS, media), stored in the device server session via `createProviderStore`. Apps access them via `ContentResolver.query/insert/update/delete`. |
 | Service singletons (`TimeService.ts`, `LocationService.ts`, `NetworkService.ts`, `ClipboardService.ts`, `NotificationService.ts`, …) | Sit at the top level of `os/`. Apps must use these instead of native browser APIs. |
 
-> 📐 The OS layer guarantees that browser refresh = device reboot for *runtime* UI/session state, while persistent data survives: OS settings and clipboard persist via `createOsStore` (`localStorage`), and content providers (`createProviderStore`), app state (`createDeviceAppStore`), and the virtual file system (`device/fs.ts`) persist in the page's device server session. Volatile runtime services use `createVolatileOsStore` (in-memory). See [`os/overview.md`](os/overview.md).
+> 📐 The OS layer guarantees that browser refresh = device reboot for *runtime* UI/session state, while persistent data survives in the page's device server session: OS stores (`createOsStore`), content providers (`createProviderStore`), app state (`createDeviceAppStore`), and the virtual file system (`device/fs.ts`) all share the per-tab session with zero runtime `localStorage`. Volatile runtime services use `createVolatileOsStore` (in-memory). See [`os/overview.md`](os/overview.md).
 
 ## Apps layer (`apps/`, `system/`)
 

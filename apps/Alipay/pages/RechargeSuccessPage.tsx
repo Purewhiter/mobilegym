@@ -1,6 +1,6 @@
 import React from 'react';
 import { IcNavBack, IcBuilding, IcCheckCircle } from '../res/icons';
-import { memoSelector } from '../../../os/createAppStore';
+import { memoSelector } from '../../../os/appStoreRegistry';
 import { useAlipayStrings } from '../hooks/useAlipayStrings';
 import { useAlipayGestures } from '../hooks/useAlipayGestures';
 import { useAlipayStore } from '../state';

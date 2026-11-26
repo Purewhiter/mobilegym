@@ -92,7 +92,7 @@ Key TaskManager actions:
 | `MARK_EXTERNAL_ROUTE` | Set `wasExternallyRouted` so the back chain knows the Task didn't originate at the launcher. |
 | `consumeLaunchedBy` | One-shot clear of `launchedByTaskId` after a caller-return back. |
 
-The store is **volatile**: `createVolatileOsStore` keeps it in memory only, so refreshing the browser is a full reboot. Persistent OS settings live in `OsStateStore` (`createOsStore`, persisted to `localStorage`), while shared providers (`createProviderStore`), app state (`createDeviceAppStore`), and the virtual file system (`device/fs.ts`) live in the device server session.
+The store is **volatile**: `createVolatileOsStore` keeps it in memory only, so refreshing the browser is a full reboot. Persistent OS stores (`createOsStore`, including `OsStateStore`, `ClipboardService`, launcher layout, theme, random seed, scenario overrides, and WMR variables), shared providers (`createProviderStore`), app state (`createDeviceAppStore`), and the virtual file system (`device/fs.ts`) all live in the page's device server session — the runtime does not persist state to `localStorage`.
 
 ### Lifecycle
 
@@ -161,7 +161,7 @@ type OsState = {
 };
 ```
 
-This is persisted at the `os_state` localStorage key.
+This is persisted in the page's device server session under the `os_state` slot.
 
 **Managers** (`os/managers/*Manager.ts`) are write facades. `setPreference('brightness', 80)` flows through `DisplayManager` which clamps to the valid range and pushes a broadcast notification. Turning on airplane mode cascades wifi/bluetooth/cellular off via `ConnectivityManager`. The point of going through managers (rather than calling `setState` directly) is that the constraint logic is centralized.
 
@@ -201,7 +201,6 @@ The OSContext Provider attaches these to `window` at startup:
 | `window.__SIM_FS__` | `os/FileSystemService.ts` | Virtual filesystem control |
 | `window.__SIM_MEDIA__` | `os/types/globals.d.ts` | Media-library control and picker simulation |
 | `window.__SIM_AI__` | `os/types/globals.d.ts` | Optional simulated AI service hooks |
-| `window.__STORAGE_ISOLATION__` | `os/storageIsolation.ts` | Current storage-isolation mode metadata |
 | `window.__getScrollMeta__` | `os/scrollMeta.ts` (initialized by `os/SystemShell.tsx`) | Auto-detect scrollable containers and read their position/extent |
 
 These are **debug / orchestration** APIs, not part of the agent's observation. The agent sees screenshots; everything above is for you, the human operator (or the benchmark).
@@ -230,15 +229,24 @@ That's why adding an app needs no edits anywhere in `os/`. The conventions every
 ## Persistence model
 
 ```
-localStorage key                   Contents                              Persisted?
+Device server session (/__device)  Contents                              Persisted?
 ─────────────────────────────────  ─────────────────────────────────     ──────────
-os_state                           OsStateStore: settings/hardware/      yes
+os_state                           OsStateStore: settings/hardware/      yes (per tab session)
                                     permissions/preferences
-__os_scenario_overrides__          build + telephony overrides           yes
-                                    (kept separate so bench scenario
-                                     injects don't pollute os_state)
-launcher                           Pinned apps + launcher layout         yes
-os_clipboard_v1                    ClipboardService                      yes
+os_overrides                       build + telephony + SIMULATOR_CONFIG  yes (per tab session)
+                                    scenario overrides (kept separate
+                                    from os_state)
+os_launcher                        Pinned apps + launcher layout         yes (per tab session)
+os_clipboard                       ClipboardService                      yes (per tab session)
+os_theme / os_random / os_wmr_vars Active theme, episode PRNG state,     yes (per tab session)
+                                    WMR variables
+<manifest.id>                      App state overlays                    yes (per tab session)
+                                    (createDeviceAppStore)
+provider_contacts / provider_sms   Shared ContentProviders               yes (per tab session)
+  / provider_media                  (createProviderStore)
+fs                                 Virtual /sdcard file system           yes (per tab session)
+                                    (device/fs.ts + session blobs)
+
 (in-memory only)                   TaskManager, NotificationService,     no — reboot
                                     KeyboardService, SystemShadeService,
                                     TextSelectionService, LocationService*
@@ -246,28 +254,17 @@ os_clipboard_v1                    ClipboardService                      yes
 * LocationService is volatile but **seeded from SIMULATOR_CONFIG.location**
   on every reload — it's the only volatile service that re-initializes
   from a config preset instead of a blank state.
-
-Device server session (/__device)  Contents                              Persisted?
-─────────────────────────────────  ─────────────────────────────────     ──────────
-<manifest.id>                      App state overlays                    yes (per tab session)
-                                    (createDeviceAppStore)
-provider_contacts / provider_sms   Shared ContentProviders               yes (per tab session)
-  / provider_media                  (createProviderStore)
-fs                                 Virtual /sdcard file system           yes (per tab session)
-                                    (device/fs.ts + session blobs)
 ```
 
-The rule of thumb: **content data is persisted, runtime/UI/session is volatile**. Browser refresh = device reboot. This is what makes `__SIM__.reset()` cheap and deterministic.
+The rule of thumb: **content data is persisted per device session, runtime/UI/session is volatile, and runtime code makes zero `localStorage` calls**. Browser refresh = device reboot against the same tab's `mg_device_session` (`sessionStorage`). This is what makes `__SIM__.reset()` cheap and deterministic.
 
 Permissions are an **Android-aligned exception** to the volatile-runtime rule: once the user grants a runtime permission it persists across reboots (in real Android, in the system's package manager database; here, inside `os_state`). `PermissionService` is a facade over `OsStateStore.permissions`, not its own volatile store.
-
-There is currently **no boot-time cleanup** of historical localStorage keys. If you see legacy keys (`os_quick_settings_v2`, `os_device_v1`, etc.) in a browser dump, they're stale from earlier simulator versions — the current code neither writes nor cleans them.
 
 ## SIMULATOR_CONFIG layer
 
 `os/data/simulatorConfig.ts` exports `SIMULATOR_CONFIG`, a configuration layer that has **no Android counterpart** — it controls the simulator itself. It's intentionally separated from `OS_DEFAULTS` (which mirrors a clean factory Android device) so the device model stays "pure".
 
-Sections include `framework`, `time`, `location`, `ai`, `display`, and `intent`. Bench scenarios that need to override fields here (e.g. force a specific simulated location, change the chooser behavior, set theme color) write into `__os_scenario_overrides__` — the same channel as `build` / `telephony` overrides, handled by `os/managers/registry.ts`.
+Sections include `framework`, `time`, `location`, `ai`, `display`, and `intent`. Bench scenarios that need to override fields here (e.g. force a specific simulated location, change the chooser behavior, set theme color) write into `os_overrides` — the same channel as `build` / `telephony` overrides, handled by `os/managers/registry.ts`.
 
 See [`../state/os-state.md`](../state/os-state.md) for the per-section breakdown.
 

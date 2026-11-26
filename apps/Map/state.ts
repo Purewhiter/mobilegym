@@ -1,4 +1,4 @@
-import { registerStateAdapter } from '../../os/createAppStore';
+import { registerStateAdapter } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { MAP_CONFIG } from './data';
 import * as LocationService from '../../os/LocationService';

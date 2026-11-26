@@ -153,8 +153,8 @@ npm install
 pip install -r bench_env/requirements.txt
 playwright install chromium
 
-# Companion dataset (data-v0.2.0, ~3.0 GB total across two archives:
-#   core ~1.96 GB: Bilibili / RedNote / eBay / Spotify / Maps / themes / wallpapers
+# Companion dataset (data-v0.2.0, ~3.04 GB total across two archives:
+#   core ~1.99 GB: Bilibili / RedNote / eBay / Spotify / Maps / Weather / Reading / IME / themes / wallpapers
 #   social ~1.05 GB: mirrored X & Reddit media)
 curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-core.tar.gz
 curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-social.tar.gz

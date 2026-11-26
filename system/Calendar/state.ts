@@ -1,4 +1,4 @@
-import { memoSelector } from '../../os/createAppStore';
+import { memoSelector } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { CALENDAR_CONFIG } from './data';
 import * as TimeService from '@/os/TimeService';

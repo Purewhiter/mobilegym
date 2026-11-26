@@ -163,8 +163,8 @@ npm install
 pip install -r bench_env/requirements.txt
 playwright install chromium
 
-# 配套数据集（data-v0.2.0，两包合计 ≈3.0 GB：
-#   core ≈1.96 GB：Bilibili / 小红书 / eBay / Spotify / 地图 / 主题 / 壁纸
+# 配套数据集（data-v0.2.0，两包合计 ≈3.04 GB：
+#   core ≈1.99 GB：Bilibili / 小红书 / eBay / Spotify / 地图 / 天气 / 微信读书 / 拼音词库 / 主题 / 壁纸
 #   social ≈1.05 GB：本地镜像的 X 与 Reddit 媒体）
 curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-core.tar.gz
 curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-social.tar.gz

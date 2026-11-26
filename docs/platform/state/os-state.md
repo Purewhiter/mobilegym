@@ -60,20 +60,21 @@ The snapshot under `os.services.*` deliberately **excludes notifications and cli
 
 Apps **must not** import provider stores directly (`os/providers/SmsProvider.ts` etc.). The only public API is `ContentResolver.query / insert / update / delete`, which mirrors Android's URI-addressed content access and lets the OS enforce permissions and observability. Direct imports break the abstraction and the bench can't intercept them.
 
-## localStorage layout
+## Device session layout
 
-Keys actually used by the current code:
+Persistent OS stores (`createOsStore` in `os/createOsStore.ts`) are stored in the per-tab device server session as `stateOnly` slots (zero runtime `localStorage`):
 
-| Key | Owner | Notes |
+| Session slot | Owner | Notes |
 |---|---|---|
 | `os_state` | OsStateStore | Settings, hardware, permissions, preferences. |
-| `__os_scenario_overrides__` | `os/managers/registry.ts` | Build + telephony overrides for bench scenarios. Separate from `os_state` so scenario injects don't pollute user-facing state. |
-| `os_clipboard_v1` | ClipboardService | Persisted clipboard contents. |
-| `launcher` | Launcher | Pinned apps, layout. |
+| `os_overrides` | `os/managers/registry.ts` | Build + telephony + `SIMULATOR_CONFIG` overrides for bench scenarios. Separate from `os_state` so scenario injects don't pollute user-facing state. |
+| `os_clipboard` | ClipboardService | Persisted clipboard contents. |
+| `os_launcher` | Launcher | Pinned apps, layout, home widgets. |
+| `os_theme` | ThemeService | Active theme selection. |
+| `os_random` | RandomService | Episode PRNG seed and persistent scope counters. |
+| `os_wmr_vars` | WMR engine (`os/wmr/engine/variables.ts`) | Persisted WMR theme variables. |
 
-App stores (`createDeviceAppStore`), content providers (`createProviderStore`), and the virtual file system (`device/fs.ts`) do **not** persist in `localStorage` — they live in the per-tab device server session (see [`device-server.md`](device-server.md)).
-
-There is currently **no boot-time cleanup** of historical keys — if you find `os_quick_settings_v2` etc. in a localStorage dump, it's stale browser data; the simulator no longer creates those keys but doesn't actively purge them either.
+App stores (`createDeviceAppStore`), content providers (`createProviderStore`), and the virtual file system (`device/fs.ts`) share the same per-tab device server session (see [`device-server.md`](device-server.md)).
 
 ## SIMULATOR_CONFIG
 
@@ -88,7 +89,7 @@ There is currently **no boot-time cleanup** of historical keys — if you find `
 | `display` | `scale`, theme color overrides. |
 | `intent` | Intent filter behaviors specific to the simulator. |
 
-Scenario inject paths that target `SIMULATOR_CONFIG` go through the same `__os_scenario_overrides__` mechanism as `build` / `telephony`.
+Scenario inject paths that target `SIMULATOR_CONFIG` go through the same `os_overrides` mechanism as `build` / `telephony`.
 
 ## Related Docs
 

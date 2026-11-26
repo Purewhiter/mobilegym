@@ -41,7 +41,7 @@ Image / video resources should be loaded with `<img src>` / `<video src>` direct
 
 ### Gateway endpoints
 
-The gateway runs as part of `vite.config.ts`'s dev server and exposes two paths:
+The gateway runs as part of the Vite dev/preview server (`scripts/vite/apiGatewayPlugin.ts`) and exposes two paths:
 
 | Endpoint | When | Body |
 |---|---|---|
@@ -54,7 +54,7 @@ The gateway runs as part of `vite.config.ts`'s dev server and exposes two paths:
 
 The gateway maintains a per-session cookie jar so multiple App tabs/scenarios don't share `Set-Cookie` state.
 
-- Session id: a UUID stored in `localStorage` under `mobile-gym:gw:session`, generated lazily on first call.
+- Session id: a UUID generated lazily in memory per `DeviceClient` session generation (automatically rotated on episode reset).
 - Every gateway request includes header `x-gw-session: <uuid>`.
 - The gateway parses upstream `Set-Cookie` into the jar keyed by that session id, and on subsequent requests auto-prepends `Cookie:` from the jar.
 - If the caller explicitly sets a `Cookie` header in `init.headers`, the gateway **respects it** and does not auto-prepend — explicit beats jar.

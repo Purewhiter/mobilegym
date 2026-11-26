@@ -67,7 +67,7 @@ Rules currently enforced:
 
 ## Vite config
 
-The project uses `vite.config.ts` with React and several project-specific plugins.
+The project uses `vite.config.ts` with React and modular project-specific plugins under `scripts/vite/`.
 
 ### Server settings
 

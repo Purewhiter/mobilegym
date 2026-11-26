@@ -15,7 +15,6 @@ The available namespaces:
 | `window.__SIM_FS__` | Simulated file-system access |
 | `window.__SIM_MEDIA__` | Simulated media-library access |
 | `window.__SIM_AI__` | Optional simulated AI service hooks |
-| `window.__STORAGE_ISOLATION__` | Current storage-isolation mode metadata |
 | `window.__getScrollMeta__` | Read-only scroll-container state |
 
 You can open the browser DevTools and call any of these directly. The benchmark calls them via Playwright's `evaluate()`.

@@ -30,7 +30,7 @@
 import ContentProvider from '../../../os/ContentProvider';
 import ContentResolver from '../../../os/ContentResolver';
 import type { ContentUri, ContentValues, Cursor } from '../../../os/types/content';
-import { getStore } from '../../../os/createAppStore';
+import { getStore } from '../../../os/appStoreRegistry';
 import localeApi, { type Locale } from '../../../os/locale';
 import {
   registerAmbientAdapter,

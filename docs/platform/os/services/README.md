@@ -107,7 +107,7 @@ const resp = await netFetch('https://example.com/file', { method: 'POST', body: 
 
 - Same-origin URLs (relative, or same host as the simulator) — call `fetch` directly. No need to go through the gateway.
 - Absolute URLs to other hosts — must go through `netFetch / netJson / netText`. The gateway proxies via `/api/gw/fetch` (string bodies) or `/api/gw/proxy` (streaming/binary).
-- Cookies: each browser tab has a session id stored at `localStorage['mobile-gym:gw:session']` and sent as the `x-gw-session` header. The gateway keeps a server-side cookie jar per session, so `Set-Cookie` headers persist across requests.
+- Cookies: each browser tab gets an in-memory session id scoped to the current `DeviceClient` session generation and sent as the `x-gw-session` header. The gateway keeps a server-side cookie jar per session, so `Set-Cookie` headers persist across requests until reset.
 - The gateway filters dangerous headers (no `content-encoding` games, no upstream-controlled CORS bypass).
 
 ### Cache hints
@@ -116,7 +116,7 @@ The gateway respects upstream cache headers and adds simulator-side caching for 
 
 ## ClipboardService
 
-System clipboard, persisted to localStorage. Replaces `navigator.clipboard`.
+System clipboard, persisted in the page's device server session (`os_clipboard`). Replaces `navigator.clipboard`.
 
 ```ts
 import { ClipboardService } from '@/os/ClipboardService';

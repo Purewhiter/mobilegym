@@ -24,8 +24,8 @@ npm install
 pip install -r bench_env/requirements.txt
 playwright install chromium
 
-# Companion dataset (data-v0.2.0, ~3.0 GB total across two archives; CC BY-NC 4.0:
-#   core ~1.96 GB: Bilibili / RedNote / eBay / Spotify / Maps / themes / wallpapers
+# Companion dataset (data-v0.2.0, ~3.04 GB total across two archives; CC BY-NC 4.0:
+#   core ~1.99 GB: Bilibili / RedNote / eBay / Spotify / Maps / Weather / Reading / IME / themes / wallpapers
 #   social ~1.05 GB: mirrored X & Reddit media)
 curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-core.tar.gz
 curl -LO https://github.com/Purewhiter/mobilegym/releases/download/data-v0.2.0/mobilegym-data-v0.2.0-social.tar.gz
@@ -46,7 +46,7 @@ Simulator keys are recommended for the best local fidelity, but optional for the
 - **`VITE_AI_BASE_URL`** / **`VITE_AI_MODEL`** / **`VITE_AI_API_KEY`** — OpenAI-compatible endpoint for the built-in OS LLM. Empty → mock/random replies.
 - **`VITE_CDN_BASE`** — CDN prefix for large media (wallpapers, ringtones, app icons). Empty → uses the local `/cdn` mirror from the companion dataset.
 
-See [`.env.example`](../.env.example) for the full list (including advanced flags like `VITE_GW_ALLOW_HOSTS` and `VITE_STORAGE_ISOLATION_MODE`). To use any of these:
+See [`.env.example`](../.env.example) for the full list (including advanced flags like `VITE_GW_ALLOW_HOSTS`). To use any of these:
 
 ```bash
 cp .env.example .env.local
@@ -74,7 +74,7 @@ Open `http://localhost:3000` in any modern browser. You'll see an Android-style 
 > # stop: ./scripts/server/start_nginx_gateway.sh stop
 > ```
 >
-> The script also starts the device server (`device/main.ts`, which holds all per-session app and provider state, the virtual file system, and 8 shared app catalog modules: RedBook, Bilibili, Railway 12306, Reddit, X, eBay, Spotify, and Weather) as `DEVICE_WORKERS` Node shards (default 2, about 1GB of memory each); nginx routes each session's `/__device` requests to the shard that holds it. It needs `node` on `PATH` (or `NODE_BIN`).
+> The script also starts the device server (`device/main.ts`, which holds all per-session OS, app, and provider state, the virtual file system, and 9 shared app catalog modules: RedBook, Bilibili, Railway 12306, Reddit, X, eBay, Spotify, Weather, and Map) as `DEVICE_WORKERS` Node shards (default 2, about 1GB of memory each); nginx routes each session's `/__device` requests to the shard that holds it. It needs `node` on `PATH` (or `NODE_BIN`).
 >
 > For local benchmarks, prefer `--env-url http://127.0.0.1:4182` (plain HTTP on loopback — avoids Chromium disabling its HTTP cache under a self-signed certificate). If you use the HTTPS endpoint (`--env-url https://localhost:4180`), the local certificate issue can appear: the gateway uses a self-signed localhost certificate, and Chromium may reject the Service Worker script fetch for `/map-sw.js` even when the page itself loaded. `bench_env` sets Playwright `ignore_https_errors=True` and launches Chromium with `--ignore-certificate-errors`; both are intentional because the context-level flag alone is not enough for this Service Worker registration path.
 >

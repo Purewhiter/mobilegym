@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { memoSelector } from '../../os/createAppStore';
+import { memoSelector } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { ConnectivityManager } from '../../os/managers/ConnectivityManager';
 import { routeGetPreference, routeSetPreference } from '../../os/managers/registry';

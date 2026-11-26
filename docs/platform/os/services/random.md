@@ -37,9 +37,8 @@ The benchmark sets the seed with `__SIM__.setRandomSeed(seed)` (read it back wit
 
 ## Exceptions
 
-Two values must stay unique per page and are never shown, so they keep `crypto` / `Math.random` with an inline ESLint exemption:
+One value must stay unique per page session and is never shown, so it keeps `crypto` / `Math.random` with an inline ESLint exemption:
 
-- `os/storageIsolation.ts` — the localStorage namespace that separates parallel pages on one origin.
-- `os/NetworkService.ts` — the gateway cookie-jar id of a tab.
+- `os/NetworkService.ts` — the gateway cookie-jar id of a tab's current device session generation.
 
 The device server does not use the seed: its file-system ids are a hash of the node's path and creation time (`device/fs.ts`), which is deterministic on its own.

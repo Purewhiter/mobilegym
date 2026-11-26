@@ -7,7 +7,7 @@ import BroadcastBus, {
   ACTION_TIME_SET,
   ACTION_TIME_TICK,
 } from '../../os/BroadcastBus';
-import { memoSelector, registerStateAdapter } from '../../os/createAppStore';
+import { memoSelector, registerStateAdapter } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import * as TimeService from '../../os/TimeService';
 import { CLOCK_CONFIG } from './data';

@@ -1,4 +1,4 @@
-import { registerStateAdapter } from '../../os/createAppStore';
+import { registerStateAdapter } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { REDDIT_CONFIG } from './data';
 import type { RedditCommentsOverlay, RedditPost, RedditPostsOverlay, RedditSettings } from './types';

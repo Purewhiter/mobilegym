@@ -21,15 +21,29 @@ Benchmark 运行与任务索引维护工具。
 
 ## ime
 
-- `build_pinyin_dict.mjs`：从 Rime 词库生成输入法拼音词典（`public/ime/pinyin_dict.json` 与 `os/keyboard/pinyinData.ts`）
+- `build_pinyin_dict.mjs`：从 Rime 词库生成输入法拼音词典（`mobilegym-data/ime/pinyin_dict.json` 与 `os/keyboard/pinyinData.ts`）
 
 ## dev
 
 开发与发布辅助脚本。
 
 - `dump_app_state_schema.py`：从运行中的开发服务器抓取 `__SIM__.getState()` 结构并生成 `docs/api/app-state-schema.md`
+- `nav_graph_viewer.html`：离线导航图 JSON 可视化页面（已从 `public/` 移出，不再打进 `dist/`）
 - `package_data.sh`：将 `mobilegym-data/` 按白名单打包为 GitHub Release 双分包（`core` 与 `social`）
 - `prepare-themes.py`：从 `./themes/` 提取并生成 `mobilegym-data/themes/` 静态主题资源
+
+## vite
+
+从 `vite.config.ts` 拆分的 Vite 插件模块：
+
+- `accessLogPlugin.ts`：dev / preview 请求访问日志
+- `apiGatewayPlugin.ts`：`/api/gw/*` 同源代理网关
+- `appAssetsPlugin.ts`：`/@app-assets/<AppName>/*` 资源服务与构建发射
+- `cdnPlugin.ts`：`/cdn/*` 映射到本地 `mobilegym-data/`（支持 HTTP Range）
+- `dataEndpointsPlugin.ts`：本地 `/api/list-public-files` 与 `/api/runs` 辅助接口
+- `deviceServerPlugin.ts`：挂载 `/__device/*` 设备服务端
+- `mapServiceWorkerPlugin.ts`：`/map-sw.js` 与离线矢量缓存清单处理
+- `tailwindCliPlugin.ts`：Tailwind CSS v4 CLI 编译与监听
 
 ## server
 

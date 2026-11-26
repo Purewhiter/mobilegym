@@ -1,4 +1,4 @@
-import { memoSelector } from '../../os/createAppStore';
+import { memoSelector } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { BILIBILI_CONFIG } from './data';
 import type { BilibiliUser, BilibiliSettings } from './types';

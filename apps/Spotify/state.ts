@@ -1,5 +1,5 @@
 import BroadcastBus, { ACTION_BOOT_COMPLETED } from '../../os/BroadcastBus';
-import { memoSelector } from '../../os/createAppStore';
+import { memoSelector } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import MediaSessionService, { type ActiveMediaSession } from '../../os/MediaSessionService';
 import { SPOTIFY_CONFIG } from './data';

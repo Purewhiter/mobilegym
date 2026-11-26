@@ -3,7 +3,7 @@
  *
  * Clipboard state + actions for file copy/cut/paste operations.
  */
-import { memoSelector } from '../../os/createAppStore';
+import { memoSelector } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { FSNode } from '../../os/types';
 import * as FileSystem from '../../os/FileSystemService';

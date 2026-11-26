@@ -1,4 +1,4 @@
-import { registerStateAdapter, memoSelector } from '../../os/createAppStore';
+import { registerStateAdapter, memoSelector } from '../../os/appStoreRegistry';
 import { createDeviceAppStore } from '../../os/device/deviceStore';
 import { RAILWAY12306_CONFIG } from './data';
 import { getDate } from '../../os/TimeService';

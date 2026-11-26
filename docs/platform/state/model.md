@@ -645,7 +645,7 @@ The `scripts/lint_store_getters.mjs` linter catches violations of this rule.
 | Permission grants | `os.permissions` | `permissions[appId][permId] = 'not_requested' / 'granted' / 'denied' / 'denied_forever'` |
 | `ContentProvider` data | `os.providers` | contacts, SMS, media |
 
-`OsStateStore` is persisted as a single `os_state` localStorage entry; providers live in the device server session via `createProviderStore`. **`build` info and `telephony` are managed via the `managers/registry.ts` override mechanism** so the benchmark can inject scenarios (different device profiles, carriers, etc.) without rewriting the store.
+`OsStateStore` is persisted in the page's device server session under the `os_state` slot (via `createOsStore`); providers live in the same session via `createProviderStore`. **`build` info and `telephony` are managed via the `managers/registry.ts` override mechanism** (`os_overrides` session slot) so the benchmark can inject scenarios (different device profiles, carriers, etc.) without rewriting the store.
 
 ## Managers — write facades
 
@@ -706,19 +706,17 @@ await window.__SIM__.reset();        // factory reset + page reload
 await window.__SIM__.resetState();   // factory reset, no reload
 ```
 
-Both go through `resetStateCore()` in `os/sim/simResetCore.ts`, which runs in a deliberate order so the cleared in-memory state can't be re-persisted by the browser's beforeunload flush. The full sequence:
+Both go through `resetStateCore()` in `os/sim/simResetCore.ts`, which runs in a deliberate order so in-flight work from the previous episode cannot race with the fresh session. The full sequence:
 
-1. **`beginPersistReset()`** — set a guard so any pending debounced `localStorage` writes are dropped instead of racing with the clear.
-2. **`DeviceClient.resetSession()`** — drop the current device server session (clearing all device-backed app state, providers, and the file system) and start a fresh one.
-3. **`resetAllAppStores()`** — reset every app store registered via `createDeviceAppStore` / `createAppStore*` to its initial state.
-4. **`resetAllOsStores()`** — reset every OS-side service / provider store registered via `createOsStore*` / `createProviderStore`.
-5. **`OsStateStore.reset()` + `TaskManager.reset()`** — reset the merged OS settings / hardware / permissions / preferences bucket to `OS_DEFAULTS` and clear the task stack back to the desktop.
-6. **`cancelAllPendingPersistWrites()` + `localStorage.clear()`** — only after the in-memory state is clean does `localStorage` get wiped, so the persist layer can't write the just-cleared state back.
-7. **`TextSelectionService.hideSelectionMenu()` + `await clearFileSystemDB()` + `await deletingSession` + `await initFileSystemWithin(5000)` + second cancel/clear sweep + `ACTION_BOOT_COMPLETED`** — clear the in-memory file-system mirror, wait for the fresh device session and re-initialize the file system, drop any writes queued during the await window, and re-broadcast boot completion for no-reload callers.
+1. **`DeviceClient.resetSession()`** — drop the current device server session (bumping generation so in-flight/queued work from the old episode is abandoned as `DeviceStaleError`, and clearing all device-backed OS stores, app state, providers, and `/sdcard`) and start a fresh one.
+2. **`resetAllAppStores()` + `resetAllOsStores()`** — reset every app store (`createDeviceAppStore`), persistent/volatile OS store (`createOsStore` / `createVolatileOsStore`), and content provider (`createProviderStore`) back to defaults in memory without writing back to the session.
+3. **`TaskManager.reset()` + `TextSelectionService.hideSelectionMenu()`** — clear the task stack back to the desktop and dismiss selection menus.
+4. **`await clearFileSystemDB()` + `await deletingSession` + `await initFileSystemWithin(5000)`** — clear the in-memory file-system mirror, await old-session teardown, and initialize the fresh session's file system (plus re-resolve theme defaults if loaded).
+5. **`ACTION_BOOT_COMPLETED`** — re-broadcast boot completion for no-reload callers so derived services (AlarmManager, MediaSession) re-publish from default stores.
 
 `reset()` calls `resetStateCore()` then `window.location.reload()`. `resetState()` does the same work without the reload — useful when the test harness will reload the page itself.
 
-Provider stores reset through steps 2 and 4. Their data lives in the device session (`provider_sms`, `provider_contacts`, `provider_media`), which `DeviceClient.resetSession()` drops; the next session is seeded with the defaults.
+Provider and OS stores reset through steps 1 and 2. Their data lives in the device session (`os_state`, `os_clipboard`, `os_launcher`, `os_theme`, `os_random`, `os_overrides`, `os_wmr_vars`, `provider_sms`, `provider_contacts`, `provider_media`), which `DeviceClient.resetSession()` drops; the next session starts clean.
 
 ### Inject
 
@@ -732,13 +730,13 @@ await window.__SIM__.setState(snapshot, { deep: true, reload: true });
 // ↑ used for "restore from snapshot": writes the patch + reloads to repaint everything
 ```
 
-`setState()` is asynchronous (`Promise<void>`) because it synchronizes targeted device-backed stores and providers with the device server; multi-target patches roll back earlier targets if any target rejects. Always `await` it before reading state or navigating.
+`setState()` is asynchronous (`Promise<void>`) because it synchronizes targeted device-backed stores, OS stores, providers, and `os.fileSystem` with the device server; multi-target patches roll back earlier targets (including FS tree and blob bytes) if any target rejects. Always `await` it before reading state or navigating.
 
 Inject lets tasks set up arbitrary initial conditions: pre-populate a contact list, set an account balance, mark a message as read. Without `setState`, every task would need to drive the simulator UI just to get into position. With it, tasks can teleport.
 
 For `os.*` paths, `applyOsStatePatch()` routes the patch to the responsible Manager:
 
-- `patch.os.build` → `setBuildOverrides()` (writes to `__os_scenario_overrides__` localStorage key, not `os_state`).
+- `patch.os.build` → `setBuildOverrides()` (writes to the `os_overrides` device-session slot, not `os_state`).
 - `patch.os.telephony` → `setTelephonyOverrides()` (same scenario-override path).
 - `patch.os.settings.global.wifiEnabled` → `ConnectivityManager.setWifiEnabled()`, which honors the airplane-mode cascade (turning airplane on forces wifi/bt/cellular off automatically).
 - `patch.os.settings.system.volume*` → `AudioManager`, which clamps to 0–100 and syncs DND ↔ silentMode.
@@ -787,13 +785,13 @@ Anything outside this list is a side effect. List too few and innocent changes f
 
 ## Auto-discovery of state
 
-Apps don't explicitly register their store in a central registry file. The OS eagerly imports state modules so their top-level `createDeviceAppStore` (and legacy `createAppStore*`) calls can self-register:
+Apps don't explicitly register their store in a central registry file. The OS eagerly imports state modules so their top-level `createDeviceAppStore` calls can self-register:
 
 ```ts
 import.meta.glob(['../apps/*/state.ts', '../system/*/state.ts'], { eager: true });
 ```
 
-`createDeviceAppStore(appId, ...)` (and the older `createAppStore*` factories) register the store under `<appId>`; device stores also use it as the app id in the device session. `AppStateRegistry.getAllAppStates()` collects every registered store and emits the final `apps.<appId>` slice. Bare Zustand `create(...persist(...))` stores are not visible to snapshots unless wrapped by a MobileGym factory.
+`createDeviceAppStore(appId, ...)` registers the store under `<appId>` in `os/appStoreRegistry.ts` and uses it as the app id in the device session. `AppStateRegistry.getAllAppStates()` collects every registered store and emits the final `apps.<appId>` slice. Bare Zustand `create(...)` stores are not visible to snapshots unless registered via `createDeviceAppStore` / `os/appStoreRegistry.ts`.
 
 Two consequences:
 
@@ -807,24 +805,19 @@ Two consequences:
 - Keep adapters cheap — `getState()` invokes them on every snapshot call. Avoid heavy computation; pre-compute results into store fields when possible.
 - If the adapter reads anything outside the store (refs into other modules, derived values from `loader.ts` caches), call `invalidateStateCache(appId)` whenever those external sources change. Otherwise stale results will be served from the snapshot cache.
 
-### App-store factories
-
-Pick a factory by where the state lives:
+### App-store factory
 
 | Factory | Persistence | Use for |
 |---|---|---|
-| `createDeviceAppStore(appId, initial, { localKeys, syncSetState? }, actions)` (`os/device/deviceStore.ts`) | device session | **The default for app state.** See [`device-server.md`](device-server.md). |
-| `createAppStore(appId, initial, options?)` | localStorage | Legacy; do not use for new app state (replaced by `createDeviceAppStore`). |
-| `createAppStoreWithActions(appId, initial, actions, options?)` | localStorage | Legacy; do not use for new app state (replaced by `createDeviceAppStore`). |
-| `createVolatileAppStore(appId, initial)` | in-memory only | Runtime caches and UI state that should reset on reload. Still registers for snapshot. |
+| `createDeviceAppStore(appId, initial, { localKeys, syncSetState? }, actions)` (`os/device/deviceStore.ts`) | device session | **All app state.** Put page-only UI scratch keys in `localKeys`. See [`device-server.md`](device-server.md). |
 
 ### How AppStateRegistry actually works
 
-`os/AppStateRegistry.ts` is now an 18-line shell. It does **not** maintain a parallel `persistentReaders` map; state lives in the Zustand store registry. `getAllAppStates()` walks the registry, runs each registered adapter, and returns the result. For apps that are installed (per `PackageManagerService`) but whose store hasn't loaded yet, `getAllAppStates` falls back to whole-object `JSON.parse(localStorage[manifest.id])` — there is no field-level fallback to `<APPNAME>_CONFIG`. New apps should rely on the store factory; the older reader pattern has been retired.
+`os/AppStateRegistry.ts` is a thin shell forwarding to `os/appStoreRegistry.ts`. It does **not** maintain a `persistentReaders` map or read `localStorage`: state lives in registered Zustand stores backed by the device server session. `getAllAppStates()` walks the registry, runs each registered adapter, and caches snapshots per store reference until mutated.
 
 ```ts
 // apps/Habits/state.ts (advanced — most apps don't need this)
-import { registerStateAdapter } from '@/os/createAppStore';
+import { registerStateAdapter } from '@/os/appStoreRegistry';
 
 registerStateAdapter('habits', (s) => {
   return { habits: s.habits, streak: s.streak };   // omits _temp, omits secondary stores

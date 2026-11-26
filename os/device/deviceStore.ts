@@ -250,8 +250,6 @@ export function createDeviceAppStore<
     normalize?: (state: S) => Partial<S> | null;
     /** Fresh initial state on soft reset (when initialState captures boot-time fields). */
     resetState?: () => S;
-    /** @deprecated removed; cleaned on merge */
-    migrateLocalStorage?: boolean;
     /**
      * Where the store is listed for reset and for external patches. App stores
      * go in the app registry (the default, `__SIM__.getState().apps`); other
