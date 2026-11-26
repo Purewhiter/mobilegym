@@ -220,6 +220,9 @@ export const strings = {
   item_seller_desc: '卖家提供的物品描述',
   item_view_full_desc: '查看完整描述',
   item_watcher_notice: '其他买家有意向购买此物品。{count} 人正在追踪此物品。',
+  item_not_found: '未找到该商品',
+  load_failed: '加载失败，请重试',
+  retry: '重试',
 } as const;
 
 export type StringKey = keyof typeof strings;

@@ -83,8 +83,14 @@ const EMPTY_CATEGORIES: CategoryDef[] = [];
  * `ready` once the answer for exactly these params has arrived. While new
  * params load, the previous answer stays on screen.
  */
-export function useEbaySearch(params: EbaySearchParams): { result: EbaySearchResult; ready: boolean } {
-  const { data, loading } = useDeviceQuery<EbaySearchResult>(
+export function useEbaySearch(params: EbaySearchParams): {
+  result: EbaySearchResult;
+  ready: boolean;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useDeviceQuery<EbaySearchResult>(
     'ebay', 'search', params as unknown as Record<string, unknown>, true, { keepPrevious: true },
   );
   const result = useMemo(() => {
@@ -93,24 +99,49 @@ export function useEbaySearch(params: EbaySearchParams): { result: EbaySearchRes
     if (!out) resolvedSearches.set(data, (out = { ...data, products: data.products.map(withImage) }));
     return out;
   }, [data]);
-  return { result, ready: Boolean(data) && !loading };
+  return { result, ready: Boolean(data) && !loading && !error, loading, error, retry };
+}
+
+/** One catalog product with loading/error/retry status. */
+export function useEbayProductQuery(id: string | undefined): {
+  product: ProductItem | null | undefined;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useDeviceQuery<ProductItem | null>('ebay', 'product', { id }, Boolean(id));
+  const product = useMemo(
+    () => (data ? withImage(data) : loading ? undefined : data ?? null),
+    [data, loading],
+  );
+  return { product, loading, error, retry };
 }
 
 /** One catalog product; `undefined` while loading, `null` if there is none. */
 export function useEbayProduct(id: string | undefined): ProductItem | null | undefined {
-  const { data, loading } = useDeviceQuery<ProductItem | null>('ebay', 'product', { id }, Boolean(id));
-  return useMemo(() => (data ? withImage(data) : loading ? undefined : data ?? null), [data, loading]);
+  return useEbayProductQuery(id).product;
 }
 
-/** Category tree (empty while loading). */
-export function useEbayCategories(): CategoryDef[] {
-  const { data } = useDeviceQuery<CategoryDef[]>('ebay', 'categories', {}, true, { catalog: true });
-  return useMemo(() => {
+/** Category tree with loading/error/retry status. */
+export function useEbayCategoriesQuery(): {
+  categories: CategoryDef[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useDeviceQuery<CategoryDef[]>('ebay', 'categories', {}, true, { catalog: true });
+  const categories = useMemo(() => {
     if (!data) return EMPTY_CATEGORIES;
     let out = resolvedCategories.get(data);
     if (!out) resolvedCategories.set(data, (out = resolveCategoryImages(data)));
     return out;
   }, [data]);
+  return { categories, loading, error, retry };
+}
+
+/** Category tree (empty while loading). */
+export function useEbayCategories(): CategoryDef[] {
+  return useEbayCategoriesQuery().categories;
 }
 
 // ============ 预加载 ============

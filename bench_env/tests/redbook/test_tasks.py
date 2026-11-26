@@ -643,6 +643,9 @@ class TestRedbookAccessor:
         assert redbook.first_liked_note_id == str(user["likedNotes"][0])
         assert redbook.first_collected_note_id == str(user["collectedNotes"][0])
         assert redbook.hot_search[0]["keyword"] == "贺娇龙因意外坠马逝世"
+        # Empty state falls back to catalog defaults via DeviceView without Python reading defaults.json.
+        assert Redbook({}).hot_search[0]["keyword"] == "贺娇龙因意外坠马逝世"
+        assert Redbook({"hotSearch": [{"keyword": "自定义热搜"}]}).hot_search == [{"keyword": "自定义热搜"}]
         assert redbook.count_value("1.2万") == pytest.approx(12000)
         # Search helper should return a valid note and author name.
         first_base_note = _load_base_notes()[0]

@@ -50,88 +50,227 @@ function useXView<T>(name: string, args: Record<string, unknown>, enabled = true
 
 // ---- Users ----
 
+/** Users by id (the current user included) with loading/error/retry status. */
+export function useXUsersQuery(ids: string[]): {
+  users: Record<string, XUser>;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const key = useMemo(() => [...new Set(ids.filter(Boolean))].sort(), [ids]);
+  const { data, loading, error, retry } = useXView<Record<string, XUser>>(
+    'usersByIds', { ids: key }, key.length > 0, true,
+  );
+  return {
+    users: key.length > 0 ? data ?? EMPTY_USERS : EMPTY_USERS,
+    loading: key.length > 0 && loading,
+    error: key.length > 0 ? error : undefined,
+    retry,
+  };
+}
+
 /** Users by id (the current user included). */
 export function useXUsers(ids: string[]): Record<string, XUser> {
-  const key = useMemo(() => [...new Set(ids.filter(Boolean))].sort(), [ids]);
-  const { data } = useXView<Record<string, XUser>>('usersByIds', { ids: key }, key.length > 0, true);
-  return data ?? EMPTY_USERS;
+  return useXUsersQuery(ids).users;
 }
 
 /** One user; `loading` until the first answer for this id. */
-export function useXUserQuery(id: string): { user: XUser | undefined; loading: boolean } {
-  const { data, loading } = useXView<Record<string, XUser>>('usersByIds', { ids: id ? [id] : [] }, Boolean(id));
-  return { user: id ? data?.[id] : undefined, loading: Boolean(id) && loading && data === undefined };
+export function useXUserQuery(id: string): {
+  user: XUser | undefined;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useXView<Record<string, XUser>>(
+    'usersByIds', { ids: id ? [id] : [] }, Boolean(id),
+  );
+  return {
+    user: id ? data?.[id] : undefined,
+    loading: Boolean(id) && loading && data === undefined,
+    error: id ? error : undefined,
+    retry,
+  };
 }
 
 export function useXUser(id: string): XUser | undefined {
   return useXUserQuery(id).user;
 }
 
+/** People search (`query` already lowercased and trimmed) with loading/error/retry status. */
+export function useXMatchUsersQuery(query: string): {
+  users: XUser[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useXView<XUser[]>('matchUsers', { query }, Boolean(query), true);
+  return {
+    users: query ? data ?? EMPTY : EMPTY,
+    loading: Boolean(query) && loading,
+    error: query ? error : undefined,
+    retry,
+  };
+}
+
 /** People search (`query` already lowercased and trimmed). */
 export function useXMatchUsers(query: string): XUser[] {
-  const { data } = useXView<XUser[]>('matchUsers', { query }, Boolean(query), true);
-  return query ? data ?? EMPTY : EMPTY;
+  return useXMatchUsersQuery(query).users;
+}
+
+/** Following / followers list shown on a profile with loading/error/retry status. */
+export function useXConnectionsQuery(id: string, type: 'following' | 'followers'): {
+  users: XUser[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useXView<XUser[]>('connections', { id, type }, Boolean(id));
+  return {
+    users: id ? data ?? EMPTY : EMPTY,
+    loading: Boolean(id) && loading,
+    error: id ? error : undefined,
+    retry,
+  };
 }
 
 /** Following / followers list shown on a profile. */
 export function useXConnections(id: string, type: 'following' | 'followers'): XUser[] {
-  const { data } = useXView<XUser[]>('connections', { id, type }, Boolean(id));
-  return data ?? EMPTY;
+  return useXConnectionsQuery(id, type).users;
 }
 
 // ---- Timelines ----
 
 const justNowArgs = () => ({ justNow: getJustNowLabel() });
 
+export function useXHydratedPostsQuery(): {
+  posts: any[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useXView<any[]>('hydratedPosts', justNowArgs());
+  return {
+    posts: useTimed(data, timeList) ?? EMPTY,
+    loading,
+    error,
+    retry,
+  };
+}
+
 export function useXHydratedPosts(): any[] {
-  const { data } = useXView<any[]>('hydratedPosts', justNowArgs());
-  return useTimed(data, timeList) ?? EMPTY;
+  return useXHydratedPostsQuery().posts;
 }
 
 /** Home: "For you" + "Following". */
-export function useXHomeTimelines(): { forYou: any[]; following: any[] } {
-  const { data } = useXView<{ forYou: any[]; following: any[] }>('homeTimelines', justNowArgs());
+export function useXHomeTimelines(): {
+  forYou: any[];
+  following: any[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useXView<{ forYou: any[]; following: any[] }>('homeTimelines', justNowArgs());
   const mapTimelines = useMemo(
     () => (d: { forYou: any[]; following: any[] }) => ({ forYou: timeList(d.forYou), following: timeList(d.following) }),
     [],
   );
-  return useTimed(data, mapTimelines) ?? { forYou: EMPTY, following: EMPTY };
+  const timelines = useTimed(data, mapTimelines) ?? { forYou: EMPTY, following: EMPTY };
+  return {
+    forYou: timelines.forYou,
+    following: timelines.following,
+    loading,
+    error,
+    retry,
+  };
 }
 
 // ---- Single-post resolvers ----
 
 /** One post by id (timeline post, indexed post, or a reply); `loading` until the first answer. */
-export function useXResolvedPostQuery(postId: string): { post: any | null; loading: boolean } {
-  const { data, loading } = useXView<any | null>('resolvedPost', { id: postId, ...justNowArgs() }, Boolean(postId));
+export function useXResolvedPostQuery(postId: string): {
+  post: any | null;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useXView<any | null>('resolvedPost', { id: postId, ...justNowArgs() }, Boolean(postId));
   const post = useTimed(data ?? undefined, withDisplayTimes);
-  return { post: postId ? post ?? null : null, loading: Boolean(postId) && loading && data === undefined };
+  return {
+    post: postId ? post ?? null : null,
+    loading: Boolean(postId) && loading && data === undefined,
+    error: postId ? error : undefined,
+    retry,
+  };
 }
 
 export function useXResolvedPost(postId: string): any | null {
   return useXResolvedPostQuery(postId).post;
 }
 
+/** The user's own replies to `postId` on the timeline, with loading/error/retry status. */
+export function useXThreadPostsQuery(postId: string): {
+  posts: XPost[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useXView<XPost[]>('threadPosts', { id: postId, ...justNowArgs() }, Boolean(postId));
+  return {
+    posts: postId ? data ?? EMPTY : EMPTY,
+    loading: Boolean(postId) && loading,
+    error: postId ? error : undefined,
+    retry,
+  };
+}
+
 /** The user's own replies to `postId` on the timeline (raw posts, as the timeline holds them). */
 export function useXThreadPosts(postId: string): XPost[] {
-  const { data } = useXView<XPost[]>('threadPosts', { id: postId, ...justNowArgs() }, Boolean(postId));
-  return postId ? data ?? EMPTY : EMPTY;
+  return useXThreadPostsQuery(postId).posts;
+}
+
+export function useXUserProfilePostsQuery(userId: string, limit = 80): {
+  posts: any[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useXView<any[]>('userProfilePosts', { userId, limit, ...justNowArgs() }, Boolean(userId));
+  const posts = useTimed(data, timeList);
+  return {
+    posts: userId ? posts ?? EMPTY : EMPTY,
+    loading: Boolean(userId) && loading,
+    error: userId ? error : undefined,
+    retry,
+  };
 }
 
 export function useXUserProfilePosts(userId: string, limit = 80): any[] {
-  const { data } = useXView<any[]>('userProfilePosts', { userId, limit, ...justNowArgs() }, Boolean(userId));
-  const posts = useTimed(data, timeList);
-  return userId ? posts ?? EMPTY : EMPTY;
+  return useXUserProfilePostsQuery(userId, limit).posts;
 }
 
 /**
  * 用户输入搜索 — case-insensitive fuzzy match 是合法例外,
  * id 也走 lowercase 让 "openai" 匹中 id=OpenAI。
  */
-export function useXSearchPosts(query: string, limit = 1000): any[] {
+export function useXSearchPostsQuery(query: string, limit = 1000): {
+  posts: any[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
   const q = query.trim();
-  const { data } = useXView<any[]>('searchPosts', { query: q, limit, ...justNowArgs() }, Boolean(q), true);
+  const { data, loading, error, retry } = useXView<any[]>('searchPosts', { query: q, limit, ...justNowArgs() }, Boolean(q), true);
   const posts = useTimed(data, timeList);
-  return q ? posts ?? EMPTY : EMPTY;
+  return {
+    posts: q ? posts ?? EMPTY : EMPTY,
+    loading: Boolean(q) && loading,
+    error: q ? error : undefined,
+    retry,
+  };
+}
+
+export function useXSearchPosts(query: string, limit = 1000): any[] {
+  return useXSearchPostsQuery(query, limit).posts;
 }
 
 // ---- Notifications / Conversations / Search history ----
@@ -213,10 +352,22 @@ export function useXRecentSearches(): any[] {
 // ---- Replies ----
 
 /** Reply trees under a post; `loading` until the first answer for this post. */
-export function useXRepliesForPost(postId: string): { replies: XPost[]; loading: boolean } {
-  const { data, loading } = useDeviceQuery<XPost[]>('x', 'repliesForPost', { postId }, Boolean(postId), { catalog: true });
+export function useXRepliesForPost(postId: string): {
+  replies: XPost[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data, loading, error, retry } = useDeviceQuery<XPost[]>(
+    'x', 'repliesForPost', { postId }, Boolean(postId), { catalog: true },
+  );
   const replies = useTimed(data, timeList);
-  return { replies: postId ? replies ?? EMPTY : EMPTY, loading: Boolean(postId) && loading && !data };
+  return {
+    replies: postId ? replies ?? EMPTY : EMPTY,
+    loading: Boolean(postId) && loading && !data,
+    error: postId ? error : undefined,
+    retry,
+  };
 }
 
 /**
@@ -227,9 +378,14 @@ export function useXUserReplies(
   userId: string,
   limit = 80,
   enabled = true,
-): { items: Array<{ reply: XPost; parent?: any }>; loading: boolean } {
+): {
+  items: Array<{ reply: XPost; parent?: any }>;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
   const on = Boolean(userId) && enabled;
-  const { data, loading } = useXView<Array<{ reply: XPost; parent?: any }>>(
+  const { data, loading, error, retry } = useXView<Array<{ reply: XPost; parent?: any }>>(
     'userReplies', { userId, limit, ...justNowArgs() }, on,
   );
   const mapItems = useMemo(
@@ -238,5 +394,10 @@ export function useXUserReplies(
     [],
   );
   const items = useTimed(data, mapItems);
-  return { items: on ? items ?? EMPTY : EMPTY, loading: on && loading && !data };
+  return {
+    items: on ? items ?? EMPTY : EMPTY,
+    loading: on && loading && !data,
+    error: on ? error : undefined,
+    retry,
+  };
 }

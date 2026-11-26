@@ -219,4 +219,7 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   item_seller_desc: 'Item description from the seller',
   item_view_full_desc: 'See full description',
   item_watcher_notice: 'Other shoppers want this. {count} people are watching this item.',
+  item_not_found: 'Item not found',
+  load_failed: 'Failed to load. Please try again.',
+  retry: 'Retry',
 };

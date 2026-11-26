@@ -18,7 +18,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AppContext, AppModule, Catalog } from '../../../device/engine';
+import { DeviceError, type AppContext, type AppModule, type Catalog } from '../../../device/engine';
 import { mapStrings, mediaResolver } from '../../../device/media';
 import type { XMeUser } from '../state';
 import type { XConversation, XMessage, XPost, XSettings, XUser } from '../types';
@@ -40,6 +40,21 @@ export interface XDeviceState {
 }
 
 export const X_STATE_KEYS = ['user', 'posts', 'conversations', 'settings'] as const satisfies readonly (keyof XDeviceState)[];
+
+const IGNORED_X_IMPORT_KEYS = new Set<string>([
+  'currentSearchQuery',
+  'pendingQuotedPostId',
+  'trends',
+  'notifications',
+  'searchHistory',
+  'suggestedFollowingIds',
+]);
+
+const ALLOWED_X_IMPORT_KEYS = new Set<string>([...X_STATE_KEYS, ...IGNORED_X_IMPORT_KEYS]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
 
 // ── Catalog ─────────────────────────────────────────────────────────
 
@@ -179,10 +194,36 @@ export function createXModule(options: { cdnBase: string }): AppModule<XDeviceSt
     materialize() {},
     exportState: ctx => ctx.state,
     importState(raw) {
-      if (!raw || typeof raw !== 'object') throw new Error('x state must be an object');
-      const source = raw as Record<string, unknown>;
+      if (!isPlainObject(raw)) {
+        throw new DeviceError(400, 'x state must be an object');
+      }
+      const unknown = Object.keys(raw).filter((k) => !ALLOWED_X_IMPORT_KEYS.has(k));
+      if (unknown.length > 0) {
+        throw new DeviceError(400, `x state has unsupported key(s): ${unknown.join(', ')}`);
+      }
+      if (raw.user !== undefined && !isPlainObject(raw.user)) {
+        throw new DeviceError(400, 'x user must be an object');
+      }
+      if (raw.posts !== undefined) {
+        if (!isPlainObject(raw.posts)) {
+          throw new DeviceError(400, 'x posts must be an object');
+        }
+        for (const [id, entry] of Object.entries(raw.posts)) {
+          if (entry !== null && !isPlainObject(entry)) {
+            throw new DeviceError(400, `x posts[${id}] must be an object or null`);
+          }
+        }
+      }
+      if (raw.conversations !== undefined && !Array.isArray(raw.conversations)) {
+        throw new DeviceError(400, 'x conversations must be an array');
+      }
+      if (raw.settings !== undefined && !isPlainObject(raw.settings)) {
+        throw new DeviceError(400, 'x settings must be an object');
+      }
       const state: Record<string, unknown> = {};
-      for (const key of X_STATE_KEYS) state[key] = source[key];
+      for (const key of X_STATE_KEYS) {
+        if (Object.prototype.hasOwnProperty.call(raw, key)) state[key] = raw[key];
+      }
       return state as unknown as XDeviceState;
     },
     commands,

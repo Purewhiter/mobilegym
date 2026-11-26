@@ -553,4 +553,6 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   followed: 'Followed',
   everyone_searching: 'Everyone is searching: "Slimming Outfits"',
   english: 'English',
+  load_failed: 'Failed to load. Please try again.',
+  retry: 'Retry',
 };

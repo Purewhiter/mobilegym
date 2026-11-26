@@ -7,6 +7,7 @@ const Heart = IcHeart, ChevronLeft = IcNavBack, MoreHorizontal = IcMore, Share2 
 import { useParams, useLocation } from 'react-router-dom';
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import { routes } from '../routes';
+import { QueryErrorState } from '../components/QueryErrorState';
 
 /** Standalone preview of user page — no router dependency, non-interactive. */
 export const UserPagePreview: React.FC<{ userId: string }> = ({ userId }) => {
@@ -142,7 +143,7 @@ export const UserPage: React.FC = () => {
 
   const isMe = !!userId && userId === currentUser.id;
   // `null` once the server says the user does not exist; `undefined` while loading.
-  const { user: fetchedUser } = useRedBookUser(userId && !isMe ? userId : undefined);
+  const { user: fetchedUser, error: userError, retry: retryUser } = useRedBookUser(userId && !isMe ? userId : undefined);
 
   // Check if user is a fallback/mock user (not found in database)
   const isFallbackUser = !isMe && fetchedUser === null;
@@ -198,6 +199,20 @@ export const UserPage: React.FC = () => {
   const likedSet = useMemo(() => new Set(currentUser.likedNotes || []), [currentUser.likedNotes]);
 
   if (!user) {
+      if (!isMe && userError) {
+          return (
+              <div className="h-full flex flex-col bg-[#1a1a1a] text-white" data-status-bar-foreground="light">
+                  <div className="px-4 pt-10 pb-3 flex items-center">
+                      <div className="w-7 h-7 cursor-pointer text-white" {...bindBack()}>
+                          <ChevronLeft className="w-7 h-7" />
+                      </div>
+                  </div>
+                  <div className="flex-1 flex items-center justify-center">
+                      <QueryErrorState dark onRetry={retryUser} />
+                  </div>
+              </div>
+          );
+      }
       // Still loading: render the empty shell instead of flashing "not found".
       if (fetchedUser === undefined && !isMe) return <div className="h-full bg-[#1a1a1a]" />;
       return <div className="flex items-center justify-center h-full text-white bg-[#1a1a1a]">{s.user_not_found}</div>;
@@ -401,6 +416,8 @@ export const UserPage: React.FC = () => {
                             </div>
                         ))}
                     </div>
+                ) : shown.error ? (
+                    <QueryErrorState onRetry={shown.retry} />
                 ) : (
                     <div className="flex flex-col items-center justify-center py-20 text-app-text-muted">
                         <div className="w-24 h-24 bg-gray-50 rounded-full flex items-center justify-center mb-3">

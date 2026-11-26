@@ -18,7 +18,7 @@ import {
 import { useEbayGestures } from '../hooks/useEbayGestures';
 import { useEbayStrings } from '../hooks/useEbayStrings';
 import { useLocale } from '../../../os/locale';
-import { useEbayProduct } from '../data/loader';
+import { useEbayProductQuery } from '../data/loader';
 import {
   localizeEbayProductTitle,
   localizeEbayConditionLabel,
@@ -98,13 +98,13 @@ function generateStockCount(productId: string): number {
 
 const ItemDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { bindBack } = useEbayGestures();
+  const { bindBack, bindTap } = useEbayGestures();
   const s = useEbayStrings();
   const locale = useLocale();
   const isEn = locale === 'en';
   const numberLocale = isEn ? 'en-US' : 'zh-CN';
 
-  const product = useEbayProduct(id) ?? null;
+  const { product, loading: productLoading, error: productError, retry: retryProduct } = useEbayProductQuery(id);
 
   const [selectedThumbIndex, setSelectedThumbIndex] = useState(0);
 
@@ -117,8 +117,21 @@ const ItemDetailPage: React.FC = () => {
           </div>
           <span className="ml-3 text-lg font-medium text-black">{s.item_title}</span>
         </div>
-        <div className="flex-1 flex items-center justify-center">
-          <span className="text-app-text-muted text-base">...</span>
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
+          {productError ? (
+            <>
+              <span className="text-app-text-muted text-sm">{s.load_failed}</span>
+              <button
+                type="button"
+                className="px-5 py-2 rounded-full bg-blue-600 text-white text-sm font-medium active:opacity-80"
+                {...bindTap({ kind: 'action', id: 'ebay.item.retry' }, { onTrigger: retryProduct })}
+              >
+                {s.retry}
+              </button>
+            </>
+          ) : (
+            <span className="text-app-text-muted text-base">{productLoading ? '...' : s.item_not_found}</span>
+          )}
         </div>
       </div>
     );

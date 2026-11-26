@@ -551,6 +551,8 @@ export const strings = {
   followed: '已关注',
   everyone_searching: '大家都在搜: "显瘦穿搭"',
   english: 'English',
+  load_failed: '加载失败，请重试',
+  retry: '重试',
 } as const;
 
 export type StringKey = keyof typeof strings;

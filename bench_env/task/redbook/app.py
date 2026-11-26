@@ -11,19 +11,30 @@ and state itself.
 
 from __future__ import annotations
 
-import json
 import re
 from functools import cached_property
-from pathlib import Path
 from typing import Any, Sequence
 
 from bench_env.env.device_view import DeviceView
 from bench_env.task.base import BaseApp
 from bench_env.task.utils import norm
 
+_REDBOOK_DEVICE_STATE_KEYS = (
+    "user",
+    "notes",
+    "comments",
+    "users",
+    "chats",
+    "notifications",
+    "history",
+    "searchHistory",
+    "hotSearch",
+    "guessYouLike",
+    "settings",
+    "storage",
+    "publishDraft",
+)
 
-_DEFAULTS_PATH = Path(__file__).resolve().parents[3] / "apps" / "RedBook" / "data" / "defaults.json"
-_DEFAULTS = json.loads(_DEFAULTS_PATH.read_text(encoding="utf-8"))
 
 # HomePage category key → Chinese label mapping.
 # Aligned with apps/RedBook/res/strings.ts — update here when categories change.
@@ -332,7 +343,8 @@ class Redbook(BaseApp):
     @cached_property
     def device(self) -> DeviceView:
         """This state as the device server's RedBook module sees it."""
-        return DeviceView("redbook", self.raw)
+        payload = {k: self.raw[k] for k in _REDBOOK_DEVICE_STATE_KEYS if k in self.raw}
+        return DeviceView("redbook", payload)
 
     @cached_property
     def _profile_user_ids(self) -> dict[str, Any]:
@@ -367,8 +379,8 @@ class Redbook(BaseApp):
 
     @property
     def hot_search(self) -> list[dict[str, Any]]:
-        """Search landing hot-search list from runtime state."""
-        return self.get_list("hotSearch") or list(_DEFAULTS.get("hotSearch", []) or [])
+        """Search landing hot-search list (session state or default catalog via DeviceView)."""
+        return list(self.device.query("hotSearch"))
     
     # =========================================================================
     # Settings

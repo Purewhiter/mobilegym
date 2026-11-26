@@ -67,10 +67,11 @@ interface MeetingState {
     contacts: ParticipantInfo[];
     scheduledMeetings: ScheduledMeeting[];
     settings: typeof MEETING_CONFIG.settings;
-    // In-session active/draft meeting state (synced to the device session via localKeys: [])
+    // Session-synced meeting state (persisted to DeviceServer so reloads and judges observe it)
     activeMeeting: ActiveMeeting | null;
-    pendingMeetingConfig: PendingMeetingConfig | null;
     currentScheduledMeeting: ScheduledMeeting | null;
+    // Page-only handoff between QuickMeetingPage and MeetingPage (`localKeys`)
+    pendingMeetingConfig: PendingMeetingConfig | null;
 }
 
 interface MeetingActions {
@@ -110,20 +111,23 @@ const initialState: MeetingState = {
     contacts: MEETING_CONFIG.contacts,
     scheduledMeetings: MEETING_CONFIG.scheduledMeetings,
     settings: MEETING_CONFIG.settings,
-    // In-session active/draft meeting state
+    // Session-synced meeting state
     activeMeeting: null,
-    pendingMeetingConfig: null,
     currentScheduledMeeting: null,
+    // Page-only handoff (`localKeys`)
+    pendingMeetingConfig: null,
 };
 
 // ---- Store ----
 
 // State lives in the device server session (device/stateOnly.ts); the actions
-// below run here as before and every write is saved there.
+// below run here as before and every non-local write is saved there.
+// `activeMeeting` and `currentScheduledMeeting` stay synced for reload/judges;
+// `pendingMeetingConfig` is a single-navigation handoff and stays page-only.
 export const useMeetingStore = createDeviceAppStore<MeetingState, MeetingActions>(
     'tencent_meeting',
     initialState,
-    { localKeys: [], syncSetState: true },
+    { localKeys: ['pendingMeetingConfig'], syncSetState: true },
     (_device, set, get) => ({
         addHistory: (record: MeetingRecord) => {
             set(state => ({ history: [record, ...state.history] }));

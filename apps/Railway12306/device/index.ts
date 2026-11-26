@@ -86,6 +86,16 @@ export type AuthResult = { ok: boolean; reason?: string };
 
 const trainCatalog = (catalog: Catalog) => catalog.extras.trains as TrainCatalog;
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function resolveToday(ctx: Ctx, args: Record<string, unknown>): string {
+  const today = String(args.today ?? ctx.state.clock?.today ?? '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(today)) return today;
+  throw new DeviceError(400, 'railway12306 catalog queries need today (YYYY-MM-DD)');
+}
+
 function resolveClock(ctx: Ctx, args: Record<string, unknown>): CatalogClock {
   const today = String(args.today ?? ctx.state.clock?.today ?? '');
   const nowHHmm = String(args.nowHHmm ?? ctx.state.clock?.nowHHmm ?? '');
@@ -428,13 +438,42 @@ export function createRailway12306Module(): AppModule<RailwayDeviceState> {
     materialize() {},
     exportState: ctx => ctx.state,
     importState(raw, catalog) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      if (!isPlainObject(raw)) {
         throw new DeviceError(400, 'railway12306 state must be an object');
       }
-      const source = raw as Record<string, unknown>;
+      const source = raw;
       const unknown = Object.keys(source).filter((k) => !ALLOWED_IMPORT_KEYS.has(k));
       if (unknown.length > 0) {
         throw new DeviceError(400, `railway12306 state has unsupported key(s): ${unknown.join(', ')}`);
+      }
+
+      for (const arrayKey of ['searchHistory', 'orders', 'passengers', 'notificationsRead', 'invoiceHeaders'] as const) {
+        if (source[arrayKey] !== undefined && !Array.isArray(source[arrayKey])) {
+          throw new DeviceError(400, `railway12306 ${arrayKey} must be an array`);
+        }
+      }
+      for (const objKey of ['settings', 'userProfile', 'auth'] as const) {
+        if (source[objKey] !== undefined && !isPlainObject(source[objKey])) {
+          throw new DeviceError(400, `railway12306 ${objKey} must be an object`);
+        }
+      }
+      if (isPlainObject(source.auth)) {
+        for (const authArr of ['accounts', 'loginAttempts', 'resetVerificationAttempts'] as const) {
+          if (source.auth[authArr] !== undefined && !Array.isArray(source.auth[authArr])) {
+            throw new DeviceError(400, `railway12306 auth.${authArr} must be an array`);
+          }
+        }
+      }
+      for (const nullableObjKey of ['lastQuerySummary', 'loginUser'] as const) {
+        if (source[nullableObjKey] !== undefined && source[nullableObjKey] !== null && !isPlainObject(source[nullableObjKey])) {
+          throw new DeviceError(400, `railway12306 ${nullableObjKey} must be an object or null`);
+        }
+      }
+      if (source.invoiceEmail !== undefined && typeof source.invoiceEmail !== 'string') {
+        throw new DeviceError(400, 'railway12306 invoiceEmail must be a string');
+      }
+      if (source.isLoggedIn !== undefined && typeof source.isLoggedIn !== 'boolean') {
+        throw new DeviceError(400, 'railway12306 isLoggedIn must be a boolean');
       }
 
       const state: Record<string, unknown> = {};
@@ -446,12 +485,12 @@ export function createRailway12306Module(): AppModule<RailwayDeviceState> {
       }
 
       if (source.seatInventory !== undefined) {
-        if (!source.seatInventory || typeof source.seatInventory !== 'object' || Array.isArray(source.seatInventory)) {
+        if (!isPlainObject(source.seatInventory)) {
           throw new DeviceError(400, 'railway12306 seatInventory must be an object');
         }
         const normalized: Record<string, number> = {};
         const tc = trainCatalog(catalog);
-        for (const [rawKey, rawVal] of Object.entries(source.seatInventory as Record<string, unknown>)) {
+        for (const [rawKey, rawVal] of Object.entries(source.seatInventory)) {
           const normKey = tc.normalizeInventoryKey(rawKey);
           if (!normKey) {
             throw new DeviceError(400, `invalid railway12306 seatInventory key: ${rawKey}`);
@@ -466,7 +505,7 @@ export function createRailway12306Module(): AppModule<RailwayDeviceState> {
       }
 
       if (source.clock !== undefined && source.clock !== null) {
-        if (typeof source.clock !== 'object' || Array.isArray(source.clock)) {
+        if (!isPlainObject(source.clock)) {
           throw new DeviceError(400, 'railway12306 clock must be an object');
         }
         const c = source.clock as Partial<CatalogClock>;
@@ -505,6 +544,132 @@ export function createRailway12306Module(): AppModule<RailwayDeviceState> {
           resolveClock(ctx, args),
           makeSeatCountResolver(ctx),
         );
+      },
+      /** Station code map, city-to-stations map, and catalog metadata. */
+      stations(ctx) {
+        return trainCatalog(ctx.catalog).stationsInfo();
+      },
+      /** Route candidates matching city/station rules without evaluating PRNG seat counts. */
+      routeCandidates(ctx, args) {
+        return trainCatalog(ctx.catalog).routeCandidates(
+          String(args.from ?? ''),
+          String(args.to ?? ''),
+          Boolean(args.onlyHighSpeed),
+        );
+      },
+      /** Sellable trains on a route/date with effective seat counts (PRNG + seatInventory + active orders). */
+      availableTrains(ctx, args) {
+        const date = String(args.date ?? '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          throw new DeviceError(400, 'railway12306 availableTrains needs date (YYYY-MM-DD)');
+        }
+        return trainCatalog(ctx.catalog).availableTrains(
+          String(args.from ?? ''),
+          String(args.to ?? ''),
+          date,
+          resolveToday(ctx, args),
+          Boolean(args.onlyHighSpeed),
+          makeSeatCountResolver(ctx),
+        );
+      },
+      /** Batch enumerate bookable trips for samplers using the server's PRNG and live session inventory. */
+      bookableTrips(ctx, args) {
+        const today = resolveToday(ctx, args);
+        const rawRoutes = Array.isArray(args.routes) ? args.routes : [];
+        const routes: Array<[string, string]> = [];
+        for (const item of rawRoutes) {
+          if (!Array.isArray(item) || item.length !== 2) {
+            throw new DeviceError(400, 'railway12306 bookableTrips routes must be [from, to] pairs');
+          }
+          routes.push([String(item[0]), String(item[1])]);
+        }
+        const rawRange = Array.isArray(args.dateRangeDays) ? args.dateRangeDays : [1, 14];
+        if (rawRange.length !== 2 || !Number.isInteger(Number(rawRange[0])) || !Number.isInteger(Number(rawRange[1]))) {
+          throw new DeviceError(400, 'railway12306 bookableTrips dateRangeDays must be [startDay, endDay]');
+        }
+        const seatTypes = Array.isArray(args.seatTypes) ? args.seatTypes.map(String) : [];
+        const schedulePrefs = Array.isArray(args.schedulePrefs) ? args.schedulePrefs.map(String) : [];
+        const onlyHighSpeed = args.onlyHighSpeed === undefined ? true : Boolean(args.onlyHighSpeed);
+        const minDistinctTrains = args.minDistinctTrains === undefined ? 1 : Number(args.minDistinctTrains);
+        try {
+          return trainCatalog(ctx.catalog).listBookableTrips({
+            today,
+            routes,
+            dateRangeDays: [Number(rawRange[0]), Number(rawRange[1])],
+            seatTypes,
+            schedulePrefs,
+            onlyHighSpeed,
+            minDistinctTrains,
+            resolveSeatCount: makeSeatCountResolver(ctx),
+          });
+        } catch (err) {
+          throw new DeviceError(400, err instanceof Error ? err.message : String(err));
+        }
+      },
+      /** Check whether a single trip combo has a sellable target train. */
+      isTripBookable(ctx, args) {
+        const date = String(args.date ?? '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          throw new DeviceError(400, 'railway12306 isTripBookable needs date (YYYY-MM-DD)');
+        }
+        try {
+          return trainCatalog(ctx.catalog).isTripBookable({
+            today: resolveToday(ctx, args),
+            from: String(args.from ?? ''),
+            to: String(args.to ?? ''),
+            date,
+            schedulePref: String(args.schedulePref ?? ''),
+            seatType: String(args.seatType ?? ''),
+            onlyHighSpeed: args.onlyHighSpeed === undefined ? true : Boolean(args.onlyHighSpeed),
+            resolveSeatCount: makeSeatCountResolver(ctx),
+          });
+        } catch (err) {
+          throw new DeviceError(400, err instanceof Error ? err.message : String(err));
+        }
+      },
+      /** Build the seatInventory overlay for the two-passenger booking task. */
+      twoPassengerSeatInventory(ctx, args) {
+        const date = String(args.date ?? '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          throw new DeviceError(400, 'railway12306 twoPassengerSeatInventory needs date (YYYY-MM-DD)');
+        }
+        try {
+          return trainCatalog(ctx.catalog).buildTwoPassengerSeatInventory({
+            today: resolveToday(ctx, args),
+            from: String(args.from ?? ''),
+            to: String(args.to ?? ''),
+            date,
+            schedulePref: String(args.schedulePref ?? ''),
+            seatType: String(args.seatType ?? ''),
+          });
+        } catch (err) {
+          throw new DeviceError(400, err instanceof Error ? err.message : String(err));
+        }
+      },
+      /** Effective seat count for one segment + seat class (PRNG + seatInventory + active orders). */
+      segmentSeatCount(ctx, args) {
+        const today = resolveToday(ctx, args);
+        const date = String(args.date ?? '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          throw new DeviceError(400, 'railway12306 segmentSeatCount needs date (YYYY-MM-DD)');
+        }
+        const segment = trainCatalog(ctx.catalog).resolveSegmentSeat(
+          String(args.trainCode ?? ''),
+          String(args.from ?? ''),
+          String(args.to ?? ''),
+          String(args.seatKey ?? args.seatType ?? ''),
+          date,
+          { today, nowHHmm: '00:00' },
+        );
+        if (!segment) return null;
+        return makeSeatCountResolver(ctx)({
+          trainCode: String(args.trainCode ?? '').trim(),
+          fromCode: segment.fromCode,
+          toCode: segment.toCode,
+          date,
+          seatKey: segment.seatKey,
+          generatedCount: segment.generatedCount,
+        });
       },
     },
   };

@@ -11,12 +11,12 @@
  * instead of re-deriving them.
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AppContext, AppModule, Catalog, DeviceRecord } from '../../../device/engine';
+import { DeviceError, type AppContext, type AppModule, type Catalog, type DeviceRecord } from '../../../device/engine';
 import { resolveCdnUrlWithBase } from '../../../os/utils/cdn';
-import type { ChatConversation, ChatMessage, Comment, Note, Notification, User } from '../types';
+import type { ChatConversation, ChatMessage, Comment, HotSearchItem, Note, Notification, User } from '../types';
 import type { RedBookStoreState } from '../state';
 import {
   getRedBookFollowingIds,
@@ -33,6 +33,13 @@ export const REDBOOK_STATE_KEYS = [
   'user', 'notes', 'comments', 'users', 'chats', 'notifications', 'history',
   'searchHistory', 'hotSearch', 'guessYouLike', 'settings', 'storage', 'publishDraft',
 ] as const satisfies readonly (keyof RedBookDeviceState)[];
+
+const IGNORED_REDBOOK_PAGE_KEYS = new Set<string>(['_temp']);
+const ALLOWED_REDBOOK_IMPORT_KEYS = new Set<string>([...REDBOOK_STATE_KEYS, ...IGNORED_REDBOOK_PAGE_KEYS]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
 
 // ── Catalog ─────────────────────────────────────────────────────────
 
@@ -88,6 +95,13 @@ function loadCatalog(root: string, cdnBase: string, appAssetsBase: string): Cata
     }
     notesById.set(note.id, note as unknown as DeviceRecord);
   }
+  const defaultsPath = join(dataDir, 'defaults.json');
+  const defaultsJson = existsSync(defaultsPath)
+    ? (JSON.parse(readFileSync(defaultsPath, 'utf8')) as { hotSearch?: HotSearchItem[]; guessYouLike?: string[] })
+    : {};
+  const defaultHotSearch = Array.isArray(defaultsJson.hotSearch) ? defaultsJson.hotSearch : [];
+  const defaultGuessYouLike = Array.isArray(defaultsJson.guessYouLike) ? defaultsJson.guessYouLike : [];
+
   return {
     collections: new Map([
       ['notes', { order: notes.map(n => n.id), byId: notesById }],
@@ -98,6 +112,8 @@ function loadCatalog(root: string, cdnBase: string, appAssetsBase: string): Cata
       usersByIdObject: Object.fromEntries(usersById),
       // users.json order; commenters added above have no profile of their own.
       profileUserIds: users.map(u => u.id),
+      defaultHotSearch,
+      defaultGuessYouLike,
     },
   };
 }
@@ -166,7 +182,8 @@ function resolveNote(
 }
 
 function materialize(ctx: Ctx): void {
-  const { user, notes, comments, users } = ctx.state;
+  const user = (ctx.state.user ?? { id: '', name: '', avatar: '' }) as User;
+  const { notes, comments, users } = ctx.state;
   const baseCommentToNote = ctx.catalog.extras.baseCommentToNote as Record<string, string>;
 
   const likedNotes = new Set(user.likedNotes || []);
@@ -217,7 +234,11 @@ function materialize(ctx: Ctx): void {
 
   ctx.clearOverlay('users');
   const baseUsers = baseUsersById(ctx);
-  const touchedUsers = new Set<string>([user.id, ...Object.keys(users || {}), ...getRedBookFollowingIds(user)]);
+  const touchedUsers = new Set<string>([
+    ...(user.id ? [user.id] : []),
+    ...Object.keys(users || {}),
+    ...getRedBookFollowingIds(user),
+  ]);
   for (const userId of touchedUsers) {
     const resolved = resolveRedBookRuntimeUser(users, baseUsers, user, userId);
     if (resolved) ctx.put('users', resolved as unknown as DeviceRecord);
@@ -249,7 +270,7 @@ const viewUser = (ctx: Ctx, id: string) => ctx.get('users', id) as unknown as Us
 
 /** Canonical user order: current user, catalog order, then runtime-only users. */
 function userIds(ctx: Ctx): string[] {
-  const out = [ctx.state.user.id];
+  const out = ctx.state.user?.id ? [ctx.state.user.id] : [];
   const seen = new Set(out);
   for (const id of ctx.catalog.collections.get('users')!.order) {
     if (!seen.has(id)) { out.push(id); seen.add(id); }
@@ -473,9 +494,28 @@ const queries: AppModule<RedBookDeviceState>['queries'] = {
     const catalog = ctx.catalog.extras.profileUserIds as string[];
     const known = new Set(catalog);
     return {
-      current: ctx.state.user.id,
+      current: ctx.state.user?.id ?? '',
       catalog,
       runtime: Object.keys(ctx.state.users || {}).filter(id => !known.has(id)),
+    };
+  },
+  /** Search landing hot-search list (session state or default catalog fallback). */
+  hotSearch(ctx) {
+    const live = ctx.state.hotSearch;
+    if (Array.isArray(live) && live.length > 0) return live;
+    return (ctx.catalog.extras.defaultHotSearch as HotSearchItem[]) ?? [];
+  },
+  /** Search landing metadata (`hotSearch` + `guessYouLike`). */
+  searchDefaults(ctx) {
+    const liveHot = ctx.state.hotSearch;
+    const liveGuess = ctx.state.guessYouLike;
+    return {
+      hotSearch: Array.isArray(liveHot) && liveHot.length > 0
+        ? liveHot
+        : ((ctx.catalog.extras.defaultHotSearch as HotSearchItem[]) ?? []),
+      guessYouLike: Array.isArray(liveGuess) && liveGuess.length > 0
+        ? liveGuess
+        : ((ctx.catalog.extras.defaultGuessYouLike as string[]) ?? []),
     };
   },
   /** Feed page; optional category label, author filter, and like-count sort. */
@@ -547,11 +587,44 @@ export function createRedBookModule(options: { cdnBase: string; appAssetsBase: s
     materialize,
     exportState: ctx => ctx.state,
     importState(raw) {
-      if (!raw || typeof raw !== 'object') throw new Error('redbook state must be an object');
-      const source = raw as Record<string, unknown>;
+      if (!isPlainObject(raw)) {
+        throw new DeviceError(400, 'redbook state must be an object');
+      }
+      const unknown = Object.keys(raw).filter((k) => !ALLOWED_REDBOOK_IMPORT_KEYS.has(k));
+      if (unknown.length > 0) {
+        throw new DeviceError(400, `redbook state has unsupported key(s): ${unknown.join(', ')}`);
+      }
+      if (raw.user !== undefined && !isPlainObject(raw.user)) {
+        throw new DeviceError(400, 'redbook user must be an object');
+      }
+      for (const tableKey of ['notes', 'comments', 'users'] as const) {
+        const table = raw[tableKey];
+        if (table !== undefined) {
+          if (!isPlainObject(table)) {
+            throw new DeviceError(400, `redbook ${tableKey} must be an object`);
+          }
+          for (const [id, entry] of Object.entries(table)) {
+            if (entry !== null && !isPlainObject(entry)) {
+              throw new DeviceError(400, `redbook ${tableKey}[${id}] must be an object or null`);
+            }
+          }
+        }
+      }
+      for (const objKey of ['settings', 'storage', 'publishDraft'] as const) {
+        if (raw[objKey] !== undefined && !isPlainObject(raw[objKey])) {
+          throw new DeviceError(400, `redbook ${objKey} must be an object`);
+        }
+      }
+      for (const arrKey of ['chats', 'notifications', 'history', 'searchHistory', 'hotSearch', 'guessYouLike'] as const) {
+        if (raw[arrKey] !== undefined && !Array.isArray(raw[arrKey])) {
+          throw new DeviceError(400, `redbook ${arrKey} must be an array`);
+        }
+      }
       const state: Record<string, unknown> = {};
-      for (const key of REDBOOK_STATE_KEYS) state[key] = source[key];
-      return state as RedBookDeviceState;
+      for (const key of REDBOOK_STATE_KEYS) {
+        if (Object.prototype.hasOwnProperty.call(raw, key)) state[key] = raw[key];
+      }
+      return state as unknown as RedBookDeviceState;
     },
     commands,
     queries,

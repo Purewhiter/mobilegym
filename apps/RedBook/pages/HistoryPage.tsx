@@ -8,11 +8,12 @@ const ChevronLeft = IcNavBack, Trash2 = IcDelete;
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import { Note } from '../types';
 import { routes } from '../routes';
+import { QueryErrorState } from '../components/QueryErrorState';
 export const HistoryPage: React.FC = () => {
   const s = useRedBookStrings();
   const { history, clearHistory } = useRedBookStore(useShallow(s => ({ history: s.history, clearHistory: s.clearHistory })));
   const { bindNav, bindBack } = useRedBookGestures();
-  const { notes, authorsById } = useRedBookNotes(history);
+  const { notes, authorsById, error: notesError, retry: retryNotes } = useRedBookNotes(history);
   const getAuthor = (note: Note) => authorsById[note.authorId];
 
   return (
@@ -52,9 +53,13 @@ export const HistoryPage: React.FC = () => {
             ))}
         </div>
         {notes.length === 0 && (
-            <div className="flex flex-col items-center justify-center h-[300px] text-gray-400">
-                {s.no_browsing_history}
-            </div>
+            notesError ? (
+                <QueryErrorState onRetry={retryNotes} />
+            ) : (
+                <div className="flex flex-col items-center justify-center h-[300px] text-gray-400">
+                    {s.no_browsing_history}
+                </div>
+            )
         )}
       </div>
     </div>

@@ -88,7 +88,7 @@ const SearchPage: React.FC = () => {
     // While typing only the count and first item are needed (they go into search.current).
     ...(searchStep === 'results' ? {} : { limit: 1 }),
   }), [buyingFormat, freeShippingOnly, priceRange, searchQuery, searchStep, selectedBrands, selectedCategoryId, selectedConditions, selectedLocation, sortOption]);
-  const { result: searchResult, ready: resultsReady } = useEbaySearch(searchParams);
+  const { result: searchResult, ready: resultsReady, error: searchError, retry: retrySearch } = useEbaySearch(searchParams);
   const filteredProducts = searchResult.products;
   const buyingFormatCounts = searchResult.buyingFormatCounts;
   const conditionCountsByValue = searchResult.conditionCounts;
@@ -372,29 +372,56 @@ const SearchPage: React.FC = () => {
         data-scroll-container="search_results"
         data-scroll-direction="vertical"
       >
-        <div className="px-4 py-2">
-          {filteredProducts.map(product => (
-            <div
-              key={product.id}
-              {...bindNav(routes.item, { params: { id: product.id } })}
-              className="cursor-pointer"
+        {searchError && filteredProducts.length === 0 ? (
+          <div className="px-4 py-16 flex flex-col items-center justify-center text-center gap-3">
+            <span className="text-app-text-muted text-sm">{s.load_failed}</span>
+            <button
+              type="button"
+              className="px-5 py-2 rounded-full bg-blue-600 text-white text-sm font-medium active:opacity-80"
+              {...bindTap({ kind: 'action', id: 'ebay.search.retry' }, { onTrigger: retrySearch })}
             >
-              <ProductCard
-                product={product}
-                viewMode={viewMode}
-                locale={locale}
-                numberLocale={numberLocale}
-                shippingLabel={s.search_shipping}
-                sponsoredLabel={s.search_sponsored}
-              />
+              {s.retry}
+            </button>
+          </div>
+        ) : (
+          <>
+            {searchError && (
+              <div className="mx-4 mt-2 px-3 py-2 rounded-lg bg-app-surface border border-gray-200 flex items-center justify-between gap-2">
+                <span className="text-xs text-app-text-muted">{s.load_failed}</span>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-blue-600 flex-shrink-0"
+                  {...bindTap({ kind: 'action', id: 'ebay.search.retry' }, { onTrigger: retrySearch })}
+                >
+                  {s.retry}
+                </button>
+              </div>
+            )}
+            <div className="px-4 py-2">
+              {filteredProducts.map(product => (
+                <div
+                  key={product.id}
+                  {...bindNav(routes.item, { params: { id: product.id } })}
+                  className="cursor-pointer"
+                >
+                  <ProductCard
+                    product={product}
+                    viewMode={viewMode}
+                    locale={locale}
+                    numberLocale={numberLocale}
+                    shippingLabel={s.search_shipping}
+                    sponsoredLabel={s.search_sponsored}
+                  />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <div className="py-6 text-center">
-          <span className="text-app-text-muted text-sm">
-            {`${resultsDisplayCount} ${s.search_results}`}
-          </span>
-        </div>
+            <div className="py-6 text-center">
+              <span className="text-app-text-muted text-sm">
+                {`${resultsDisplayCount} ${s.search_results}`}
+              </span>
+            </div>
+          </>
+        )}
       </div>
 
       <TabBar visible={isTabBarVisible} />

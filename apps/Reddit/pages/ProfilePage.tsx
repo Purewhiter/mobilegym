@@ -13,7 +13,7 @@ import { useRedditGestures } from '../hooks/useRedditGestures';
 import { strings } from '../res/strings';
 import { stringsEn } from '../res/strings.en';
 import { useMyRedditComments } from '../hooks/useRedditComments';
-import { useRedditPostsByIds } from '../hooks/useRedditPosts';
+import { useRedditPostsByIdsQuery } from '../hooks/useRedditPosts';
 import type { Comment, RedditPost } from '../types';
 import { useDeviceQuery } from '../../../os/device/deviceStore';
 import * as TimeService from '../../../os/TimeService';
@@ -142,14 +142,27 @@ export const ProfilePage: React.FC = () => {
       .filter((post): post is RedditPost => Boolean(post));
   }, [postsTable, user.postIds]);
   const myComments = useMyRedditComments();
-  const commentedPosts = useRedditPostsByIds(React.useMemo(() => myComments.map((c) => c.postId), [myComments]));
+  const {
+    postsById: commentedPosts,
+    error: commentedPostsError,
+    retry: retryCommentedPosts,
+  } = useRedditPostsByIdsQuery(React.useMemo(() => myComments.map((c) => c.postId), [myComments]));
   const parentIds = React.useMemo(
     () => [...new Set(myComments.map((c) => c.parentId).filter((id): id is string => Boolean(id)))].sort(),
     [myComments],
   );
-  const { data: datasetParents } = useDeviceQuery<Record<string, Comment>>(
+  const {
+    data: datasetParents,
+    error: datasetParentsError,
+    retry: retryDatasetParents,
+  } = useDeviceQuery<Record<string, Comment>>(
     'reddit', 'commentsByIds', { ids: parentIds }, parentIds.length > 0, { catalog: true },
   );
+  const commentsContextError = commentedPostsError ?? datasetParentsError;
+  const retryCommentsContext = React.useCallback(() => {
+    if (commentedPostsError) retryCommentedPosts();
+    if (datasetParentsError) retryDatasetParents();
+  }, [commentedPostsError, datasetParentsError, retryCommentedPosts, retryDatasetParents]);
 
   const isOwnPost = React.useCallback(
     (postId: string): boolean => {
@@ -639,6 +652,19 @@ export const ProfilePage: React.FC = () => {
                   <IcNavForward className="w-5 h-5 text-gray-400" />
                 </button>
               </div>
+
+              {commentsContextError ? (
+                <div className="mt-4 px-4 py-3 rounded-2xl border border-app-border bg-gray-50 flex items-center justify-between gap-3">
+                  <span className="text-[13px] text-app-text-muted">Failed to load comment context</span>
+                  <button
+                    type="button"
+                    className="px-3.5 py-1 rounded-full bg-[#0045AC] text-white text-[12px] font-bold active:opacity-90 flex-shrink-0"
+                    {...bindTap({ kind: 'action', id: 'reddit.profile.comments.retry' }, { onTrigger: retryCommentsContext })}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : null}
 
               {commentFeed.length === 0 ? (
                 <div className="px-1 py-16 text-center">

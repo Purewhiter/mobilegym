@@ -1,5 +1,10 @@
 """
 Railway12306 app state accessor.
+
+Catalog schedules, transfers, seat availability PRNG, and session seat
+inventory/order reservations are served by ``apps/Railway12306/device`` through
+``DeviceView("railway12306", ...)``; Python never reads ``trainCatalog.json``
+or duplicates the seat PRNG.
 """
 
 from __future__ import annotations
@@ -7,8 +12,6 @@ from __future__ import annotations
 from collections import defaultdict
 import datetime
 import functools
-import json
-from pathlib import Path
 import re
 from typing import Any, List, Literal, Optional
 
@@ -23,51 +26,6 @@ QueryPreference = Literal["earliest", "latest", "fastest"]
 TripDirection = Literal["from", "to"]
 BookingTargetStatus = Literal["bookable", "no_ticket", "not_ready"]
 
-_UINT32_MASK = 0xFFFFFFFF
-_PRESALE_DAYS = 15
-_CATALOG_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "apps"
-    / "Railway12306"
-    / "data"
-    / "catalog"
-    / "trainCatalog.json"
-)
-_BOOKABLE_TRIP_CACHE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "apps"
-    / "Railway12306"
-    / "data"
-    / ".bench_bookable_trip_cache.json"
-)
-_BOOKABLE_TRIP_CACHE_SCHEMA_VERSION = 1
-_SEAT_TIGHTNESS: dict[str, float] = {
-    "businessSeat": 0.55,
-    "premiumSeat": 0.50,
-    "specialSeat": 0.50,
-    "firstClass": 0.35,
-    "secondClass": 0.15,
-    "softSleeper": 0.45,
-    "hardSleeper": 0.35,
-    "softSeat": 0.20,
-    "hardSeat": 0.18,
-    "noSeat": 0.05,
-    "motionSleeper": 0.35,
-    "highMotionSleeper": 0.40,
-    "firstSleeper": 0.40,
-    "secondSleeper": 0.30,
-    "preferredFirstClass": 0.35,
-    "highSoftSleeper": 0.45,
-}
-_STATION_SALE_TIME: dict[str, str] = {
-    "BJP": "14:00", "SHH": "14:00", "GZQ": "13:00", "SZQ": "13:00",
-    "HZH": "07:00", "NJH": "14:00", "WHN": "14:00", "CDW": "14:30",
-    "CQW": "08:00", "XAY": "15:00", "CSQ": "13:30", "ZZF": "14:00",
-    "TJP": "15:30", "JNK": "15:30", "HFH": "15:00", "FZS": "13:30",
-    "XMS": "13:30", "QDK": "15:30", "SYT": "16:00", "DLT": "16:00",
-    "HBB": "08:00", "KMM": "08:00",
-}
-_FALLBACK_SALE_TIMES = ["05:00", "08:00", "10:00", "12:30", "14:00", "16:00", "18:00"]
 _SEAT_TYPE_TO_KEY = {
     "商务": "businessSeat",
     "一等": "firstClass",
@@ -75,401 +33,70 @@ _SEAT_TYPE_TO_KEY = {
 }
 
 
-def _imul32(a: int, b: int) -> int:
-    return ((a & _UINT32_MASK) * (b & _UINT32_MASK)) & _UINT32_MASK
-
-
-def _fnv1a(text: str) -> int:
-    h = 2166136261
-    for ch in text:
-        h ^= ord(ch)
-        h = _imul32(h, 16777619)
-    return h & _UINT32_MASK
-
-
-def _mulberry32(seed: int):
-    state = seed & _UINT32_MASK
-
-    def _next() -> float:
-        nonlocal state
-        state = (state + 0x6D2B79F5) & _UINT32_MASK
-        t = state
-        t = _imul32(t ^ (t >> 15), t | 1)
-        t ^= (t + _imul32(t ^ (t >> 7), t | 61)) & _UINT32_MASK
-        return ((t ^ (t >> 14)) & _UINT32_MASK) / 4294967296
-
-    return _next
-
-
-def _clamp(x: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, x))
-
-
-def _days_from_today(date_str: str, env_state: dict[str, Any]) -> int:
-    try:
-        query_date = datetime.date.fromisoformat(str(date_str))
-    except ValueError:
-        return -999
-    today = sim_today(env_state.get("os") or {})
-    return (query_date - today).days
-
-
-def _days_from_sim_today(date_str: str, sim_today_str: str) -> int:
-    try:
-        query_date = datetime.date.fromisoformat(str(date_str))
-        sim_today_date = datetime.date.fromisoformat(str(sim_today_str))
-    except ValueError:
-        return -999
-    return (query_date - sim_today_date).days
-
-
-def _weekday(date_str: str) -> int:
-    return datetime.date.fromisoformat(str(date_str)).weekday()
-
-
-def _compute_tightness(
-    seat_key: str,
-    train_code: str,
-    days_until: int,
-    weekday: int,
-) -> float:
-    seat_t = _SEAT_TIGHTNESS.get(seat_key, 0.4)
-    if days_until == 0:
-        day_f = 0.30
-    elif days_until <= 3:
-        day_f = 0.15
-    elif days_until <= 7:
-        day_f = 0.05
-    else:
-        day_f = 0.0
-    weekday_factor = {4: 0.15, 5: 0.05, 6: 0.20}.get(weekday, 0.0)
-    train_luck = (_fnv1a(train_code) % 40) / 100 - 0.20
-    return _clamp(seat_t + day_f + weekday_factor + train_luck, 0.0, 1.0)
-
-
-def _generate_seat_count(
-    base_count: int,
-    train_code: str,
-    from_code: str,
-    to_code: str,
-    date_str: str,
-    seat_key: str,
-    env_state: dict[str, Any],
-) -> int:
-    sim_today_str = sim_today(env_state.get("os") or {}).isoformat()
-    return _generate_seat_count_for_today(
-        base_count,
-        train_code,
-        from_code,
-        to_code,
-        date_str,
-        seat_key,
-        sim_today_str,
-    )
-
-
-def _generate_seat_count_for_today(
-    base_count: int,
-    train_code: str,
-    from_code: str,
-    to_code: str,
-    date_str: str,
-    seat_key: str,
-    sim_today_str: str,
-) -> int:
-    days_until = _days_from_sim_today(date_str, sim_today_str)
-    if days_until < 0 or days_until > _PRESALE_DAYS:
-        return 0
-
-    tightness = _compute_tightness(
-        seat_key=seat_key,
-        train_code=train_code,
-        days_until=days_until,
-        weekday=_weekday(date_str),
-    )
-    seed_key = f"{train_code}|{from_code}|{to_code}|{date_str}|{seat_key}"
-    rng = _mulberry32(_fnv1a(seed_key))
-
-    if base_count == 0:
-        sold_out_p = _clamp(0.92 + (tightness - 0.5) * 0.2, 0.85, 0.99)
-        if rng() < sold_out_p:
-            return 0
-        return int(1 + rng() * 7)
-
-    if base_count == -1 or base_count >= 3000:
-        sold_out_p = tightness * 0.3
-        if rng() < sold_out_p:
-            return int(1 + rng() * 14)
-        return -1
-
-    sold_out_p = _clamp(tightness - 0.5 + (0.1 if base_count < 5 else 0.0), 0.0, 0.6)
-    if rng() < sold_out_p:
-        return 0
-
-    if base_count <= 4:
-        delta = round((rng() - 0.5) * 8)
-        return max(1, base_count + delta)
-
-    k = 0.4 + rng() * 1.0
-    return max(1, round(base_count * k))
-
-
 def _is_generated_count_sellable(count: int | None) -> bool:
     return count == -1 or (count is not None and count > 0)
 
 
-@functools.lru_cache(maxsize=1)
-def _load_train_catalog() -> dict[str, Any]:
-    return json.loads(_CATALOG_PATH.read_text(encoding="utf-8"))
+def _railway_view_state(app_state: dict[str, Any] | None) -> dict[str, Any]:
+    """Extract only inventory/clock-relevant fields for DeviceView caching."""
+    if not isinstance(app_state, dict):
+        return {}
+    out: dict[str, Any] = {}
+    if isinstance(app_state.get("orders"), list):
+        out["orders"] = app_state["orders"]
+    if isinstance(app_state.get("seatInventory"), dict):
+        out["seatInventory"] = app_state["seatInventory"]
+    if isinstance(app_state.get("clock"), dict):
+        out["clock"] = app_state["clock"]
+    return out
 
 
-def _catalog_station_name(code: str) -> str:
-    return str(_load_train_catalog()["stationCodeMap"].get(code, code))
-
-
-def _bookable_trip_cache_context() -> dict[str, int]:
-    catalog_stat = _CATALOG_PATH.stat()
-    app_stat = Path(__file__).stat()
-    return {
-        "schema_version": _BOOKABLE_TRIP_CACHE_SCHEMA_VERSION,
-        "catalog_mtime_ns": catalog_stat.st_mtime_ns,
-        "catalog_size": catalog_stat.st_size,
-        "app_mtime_ns": app_stat.st_mtime_ns,
-    }
-
-
-def _bookable_trip_cache_key(
-    sim_today_str: str,
-    routes: tuple[tuple[str, str], ...],
-    date_range_days: tuple[int, int],
-    seat_types: tuple[str, ...],
-    schedule_prefs: tuple[str, ...],
-    only_high_speed: bool,
-) -> str:
-    return json.dumps(
-        {
-            "sim_today": sim_today_str,
-            "routes": routes,
-            "date_range_days": date_range_days,
-            "seat_types": seat_types,
-            "schedule_prefs": schedule_prefs,
-            "only_high_speed": only_high_speed,
-        },
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-
-
-@functools.lru_cache(maxsize=1)
-def _load_bookable_trip_file_cache() -> dict[str, Any]:
-    try:
-        raw = json.loads(_BOOKABLE_TRIP_CACHE_PATH.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {"entries": {}}
-    except (OSError, json.JSONDecodeError):
-        return {"entries": {}}
-    if not isinstance(raw, dict):
-        return {"entries": {}}
-    entries = raw.get("entries")
-    if not isinstance(entries, dict):
-        return {"entries": {}}
-    return {"entries": entries}
-
-
-def _write_bookable_trip_file_cache(payload: dict[str, Any]) -> None:
-    _BOOKABLE_TRIP_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = _BOOKABLE_TRIP_CACHE_PATH.with_suffix(".tmp")
-    tmp_path.write_text(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
-    tmp_path.replace(_BOOKABLE_TRIP_CACHE_PATH)
-
-
-def _load_bookable_trip_file_cache_entry(
-    sim_today_str: str,
-    routes: tuple[tuple[str, str], ...],
-    date_range_days: tuple[int, int],
-    seat_types: tuple[str, ...],
-    schedule_prefs: tuple[str, ...],
-    only_high_speed: bool,
-) -> tuple[tuple[str, str, str, str, str], ...] | None:
-    cache = _load_bookable_trip_file_cache()
-    key = _bookable_trip_cache_key(
-        sim_today_str,
-        routes,
-        date_range_days,
-        seat_types,
-        schedule_prefs,
-        only_high_speed,
-    )
-    entry = cache["entries"].get(key)
-    if not isinstance(entry, dict):
-        return None
-    if entry.get("context") != _bookable_trip_cache_context():
-        return None
-    candidates = entry.get("candidates")
-    if not isinstance(candidates, list):
-        return None
-    try:
-        return tuple(
-            tuple(str(part) for part in item)
-            for item in candidates
-        )
-    except TypeError:
-        return None
-
-
-def _store_bookable_trip_file_cache_entry(
-    sim_today_str: str,
-    routes: tuple[tuple[str, str], ...],
-    date_range_days: tuple[int, int],
-    seat_types: tuple[str, ...],
-    schedule_prefs: tuple[str, ...],
-    only_high_speed: bool,
-    candidates: tuple[tuple[str, str, str, str, str], ...],
-) -> None:
-    cache = _load_bookable_trip_file_cache()
-    entries = dict(cache.get("entries") or {})
-    key = _bookable_trip_cache_key(
-        sim_today_str,
-        routes,
-        date_range_days,
-        seat_types,
-        schedule_prefs,
-        only_high_speed,
-    )
-    entries[key] = {
-        "context": _bookable_trip_cache_context(),
-        "candidates": [list(item) for item in candidates],
-    }
-    _write_bookable_trip_file_cache({"entries": entries})
-    _load_bookable_trip_file_cache.cache_clear()
+def _env_railway_state(env_state: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(env_state, dict):
+        return {}
+    apps = env_state.get("apps")
+    if isinstance(apps, dict) and isinstance(apps.get("railway12306"), dict):
+        return apps["railway12306"]
+    return {}
 
 
 @functools.lru_cache(maxsize=None)
 def _catalog_route_candidates(
     from_station: str,
     to_station: str,
-    only_high_speed: bool,
+    only_high_speed: bool = False,
 ) -> tuple[dict[str, Any], ...]:
-    catalog = _load_train_catalog()
-    candidates: list[dict[str, Any]] = []
-    for item in catalog["availability"].values():
-        train_code = str(item["trainCode"])
-        if only_high_speed and not train_code.upper().startswith("G"):
-            continue
-        actual_from = _catalog_station_name(str(item["fromCode"]))
-        actual_to = _catalog_station_name(str(item["toCode"]))
-        if not Railway12306._station_matches(from_station, actual_from):
-            continue
-        if not Railway12306._station_matches(to_station, actual_to):
-            continue
-        candidates.append({
-            "trainCode": train_code,
-            "fromCode": str(item["fromCode"]),
-            "toCode": str(item["toCode"]),
-            "fromStation": actual_from,
-            "toStation": actual_to,
-            "startTime": str(item["startTime"]),
-            "arriveTime": str(item["arriveTime"]),
-            "lishi": str(item["lishi"]),
-            "availability": dict(item["availability"]),
-        })
-    return tuple(candidates)
+    rows = DeviceView("railway12306", {}).query(
+        "routeCandidates",
+        {
+            "from": from_station,
+            "to": to_station,
+            "onlyHighSpeed": bool(only_high_speed),
+        },
+    )
+    return tuple(rows or ())
 
 
-@functools.lru_cache(maxsize=None)
 def _catalog_available_trains(
     sim_today_str: str,
     from_station: str,
     to_station: str,
     date: str,
     only_high_speed: bool,
+    *,
+    app_state: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], ...]:
-    available_trains: list[dict[str, Any]] = []
-    for item in _catalog_route_candidates(from_station, to_station, only_high_speed):
-        generated: dict[str, int] = {}
-        for seat_key, base_count in (item.get("availability") or {}).items():
-            generated[str(seat_key)] = _generate_seat_count_for_today(
-                int(base_count),
-                str(item["trainCode"]),
-                str(item["fromCode"]),
-                str(item["toCode"]),
-                date,
-                str(seat_key),
-                sim_today_str,
-            )
-        if not any(_is_generated_count_sellable(count) for count in generated.values()):
-            continue
-        available_trains.append({**item, "generatedAvailability": generated})
-    return tuple(available_trains)
-
-
-@functools.lru_cache(maxsize=None)
-def _list_bookable_trips_cached(
-    sim_today_str: str,
-    routes: tuple[tuple[str, str], ...],
-    date_range_days: tuple[int, int],
-    seat_types: tuple[str, ...],
-    schedule_prefs: tuple[str, ...],
-    only_high_speed: bool,
-) -> tuple[tuple[str, str, str, str, str], ...]:
-    cached = _load_bookable_trip_file_cache_entry(
-        sim_today_str,
-        routes,
-        date_range_days,
-        seat_types,
-        schedule_prefs,
-        only_high_speed,
+    rows = DeviceView("railway12306", _railway_view_state(app_state)).query(
+        "availableTrains",
+        {
+            "today": sim_today_str,
+            "from": from_station,
+            "to": to_station,
+            "date": date,
+            "onlyHighSpeed": bool(only_high_speed),
+        },
     )
-    if cached is not None:
-        return cached
-
-    sim_today_date = datetime.date.fromisoformat(sim_today_str)
-    start_day, end_day = date_range_days
-    candidates: list[tuple[str, str, str, str, str]] = []
-
-    for from_station, to_station in routes:
-        for offset in range(start_day, end_day + 1):
-            date = (sim_today_date + datetime.timedelta(days=offset)).isoformat()
-            available_trains = list(_catalog_available_trains(
-                sim_today_str,
-                from_station,
-                to_station,
-                date,
-                only_high_speed,
-            ))
-            if not available_trains:
-                continue
-            for schedule_pref in schedule_prefs:
-                target_train = Railway12306._pick_catalog_train(available_trains, schedule_pref)
-                if target_train is None:
-                    continue
-                generated = target_train.get("generatedAvailability") or {}
-                for seat_type in seat_types:
-                    seat_key = _SEAT_TYPE_TO_KEY.get(seat_type)
-                    if seat_key is None:
-                        continue
-                    if _is_generated_count_sellable(generated.get(seat_key)):
-                        candidates.append((
-                            from_station,
-                            to_station,
-                            date,
-                            schedule_pref,
-                            seat_type,
-                        ))
-    result = tuple(candidates)
-    _store_bookable_trip_file_cache_entry(
-        sim_today_str,
-        routes,
-        date_range_days,
-        seat_types,
-        schedule_prefs,
-        only_high_speed,
-        result,
-    )
-    return result
+    return tuple(rows or ())
 
 # ── Shared parameter specs (used by multiple tasks) ────────────────
 # values dict: {display_text: internal_value}
@@ -615,56 +242,6 @@ class Railway12306(BaseApp):
         return {"from_city": from_city, "to_city": to_city}
 
     @staticmethod
-    def _catalog_generated_seats(
-        item: dict[str, Any],
-        *,
-        date: str,
-        env_state: dict[str, Any],
-    ) -> dict[str, int]:
-        sim_today_str = sim_today(env_state.get("os") or {}).isoformat()
-        generated: dict[str, int] = {}
-        for seat_key, base_count in (item.get("availability") or {}).items():
-            generated[seat_key] = _generate_seat_count_for_today(
-                int(base_count),
-                str(item["trainCode"]),
-                str(item["fromCode"]),
-                str(item["toCode"]),
-                date,
-                str(seat_key),
-                sim_today_str,
-            )
-        return generated
-
-    @staticmethod
-    def _pick_catalog_train(
-        trains: list[dict[str, Any]],
-        preference: str,
-    ) -> dict[str, Any] | None:
-        if not trains:
-            return None
-
-        def _earliest_key(train: dict[str, Any]) -> tuple[int, str]:
-            return (Railway12306.parse_hhmm(str(train["startTime"])), str(train["trainCode"]))
-
-        def _latest_key(train: dict[str, Any]) -> tuple[int, str]:
-            return (-Railway12306.parse_hhmm(str(train["startTime"])), str(train["trainCode"]))
-
-        def _fastest_key(train: dict[str, Any]) -> tuple[int, int, str]:
-            return (
-                Railway12306.parse_duration_minutes(str(train["lishi"])),
-                Railway12306.parse_hhmm(str(train["startTime"])),
-                str(train["trainCode"]),
-            )
-
-        if preference == "earliest":
-            return min(trains, key=_earliest_key)
-        if preference == "latest":
-            return min(trains, key=_latest_key)
-        if preference == "fastest":
-            return min(trains, key=_fastest_key)
-        raise ValueError(f"Unknown preference: {preference!r}")
-
-    @staticmethod
     def list_bookable_trips(
         env_state: dict[str, Any], *,
         routes: list[tuple[str, str]],
@@ -672,27 +249,23 @@ class Railway12306(BaseApp):
         seat_types: list[str],
         schedule_prefs: list[str],
         only_high_speed: bool = True,
+        min_distinct_trains: int = 1,
     ) -> list[dict[str, str]]:
-        """枚举在 catalog+PRNG 下可成功购票的参数组合。"""
+        """枚举在 DeviceServer catalog+PRNG+会话库存 下可成功购票的参数组合。"""
         sim_today_str = sim_today(env_state.get("os") or {}).isoformat()
-        cached = _list_bookable_trips_cached(
-            sim_today_str,
-            tuple(routes),
-            date_range_days,
-            tuple(seat_types),
-            tuple(schedule_prefs),
-            only_high_speed,
-        )
-        return [
-            {
-                "from_station": from_station,
-                "to_station": to_station,
-                "date": date,
-                "schedule_pref": schedule_pref,
-                "seat_type": seat_type,
-            }
-            for from_station, to_station, date, schedule_pref, seat_type in cached
-        ]
+        view_state = _railway_view_state(_env_railway_state(env_state))
+        args: dict[str, Any] = {
+            "today": sim_today_str,
+            "routes": [[f, t] for f, t in routes],
+            "dateRangeDays": [int(date_range_days[0]), int(date_range_days[1])],
+            "seatTypes": list(seat_types),
+            "schedulePrefs": list(schedule_prefs),
+            "onlyHighSpeed": bool(only_high_speed),
+        }
+        if min_distinct_trains > 1:
+            args["minDistinctTrains"] = int(min_distinct_trains)
+        result = DeviceView("railway12306", view_state).query("bookableTrips", args)
+        return [dict(item) for item in (result or [])]
 
     @staticmethod
     def is_trip_bookable(
@@ -706,31 +279,29 @@ class Railway12306(BaseApp):
         only_high_speed: bool = True,
     ) -> bool:
         """判定给定路线/日期/偏好/席别是否必然存在可下单目标车次。"""
-        seat_key = _SEAT_TYPE_TO_KEY.get(seat_type)
-        if seat_key is None:
+        if seat_type not in _SEAT_TYPE_TO_KEY:
             return False
-
         sim_today_str = sim_today(env_state.get("os") or {}).isoformat()
-        available_trains = list(_catalog_available_trains(
-            sim_today_str,
-            from_station,
-            to_station,
-            date,
-            only_high_speed,
-        ))
-
-        target_train = Railway12306._pick_catalog_train(
-            available_trains,
-            schedule_pref,
-        )
-        if target_train is None:
-            return False
-        return _is_generated_count_sellable(
-            (target_train.get("generatedAvailability") or {}).get(seat_key)
+        view_state = _railway_view_state(_env_railway_state(env_state))
+        return bool(
+            DeviceView("railway12306", view_state).query(
+                "isTripBookable",
+                {
+                    "today": sim_today_str,
+                    "from": from_station,
+                    "to": to_station,
+                    "date": date,
+                    "schedulePref": schedule_pref,
+                    "seatType": seat_type,
+                    "onlyHighSpeed": bool(only_high_speed),
+                },
+            )
         )
 
     @staticmethod
-    def _hot_bookable_trips(env_state: dict[str, Any]) -> list[dict[str, str]]:
+    def _hot_bookable_trips(
+        env_state: dict[str, Any], *, min_distinct_trains: int = 1,
+    ) -> list[dict[str, str]]:
         return Railway12306.list_bookable_trips(
             env_state,
             routes=HOT_ROUTE_CHOICES,
@@ -738,6 +309,7 @@ class Railway12306(BaseApp):
             seat_types=["商务", "一等", "二等"],
             schedule_prefs=["earliest", "latest"],
             only_high_speed=True,
+            min_distinct_trains=min_distinct_trains,
         )
 
     @staticmethod
@@ -749,55 +321,34 @@ class Railway12306(BaseApp):
 
     @staticmethod
     def sample_two_passenger_trip(env_state: dict[str, Any], rng) -> dict[str, str]:
-        eligible = {
-            (origin, destination, seat_type)
-            for origin, destination in HOT_ROUTE_CHOICES
-            for seat_type in ("商务", "一等", "二等")
-            if len({
-                row["trainCode"] for row in _catalog_route_candidates(origin, destination, True)
-                if _SEAT_TYPE_TO_KEY[seat_type] in row["availability"]
-            }) >= 2
-        }
-        return rng.choice([
-            trip for trip in Railway12306._hot_bookable_trips(env_state)
-            if (trip["from_station"], trip["to_station"], trip["seat_type"]) in eligible
-        ])
+        candidates = Railway12306._hot_bookable_trips(env_state, min_distinct_trains=2)
+        if not candidates:
+            raise RuntimeError("No two-passenger bookable trip in HOT_ROUTE_CHOICES × 14 days")
+        return rng.choice(candidates)
 
     @staticmethod
     def build_two_passenger_seat_inventory(
         env_state: dict[str, Any], *, from_station: str, to_station: str,
         date: str, schedule_pref: str, seat_type: str,
     ) -> dict[str, int]:
-        seat_key = _SEAT_TYPE_TO_KEY[seat_type]
-        rows = [
-            row for row in _catalog_route_candidates(from_station, to_station, True)
-            if seat_key in row["availability"]
-        ]
-        first = Railway12306._pick_catalog_train(rows, schedule_pref)
-        if first is None:
-            raise ValueError(f"No G-trains with {seat_type} on {from_station}–{to_station}")
-        second = Railway12306._pick_catalog_train(
-            [row for row in rows if row["trainCode"] != first["trainCode"]], schedule_pref,
+        railway = _env_railway_state(env_state)
+        today = (
+            railway["clock"]["today"]
+            if isinstance(railway.get("clock"), dict) and railway["clock"].get("today")
+            else sim_today(env_state.get("os") or {}).isoformat()
         )
-        if second is None:
-            raise ValueError(f"Two distinct G-trains required on {from_station}–{to_station}")
-
-        # Use the same inventory generation date as the device, including at local midnight.
-        railway = env_state["apps"]["railway12306"]
-        today = railway["clock"]["today"] if "clock" in railway else sim_today(env_state["os"]).isoformat()
-        inventory = {}
-        for row in rows:
-            code, origin, destination = row["trainCode"], row["fromCode"], row["toCode"]
-            key = f"{date}|{code}|{origin}|{destination}|{seat_key}"
-            if code == first["trainCode"]:
-                inventory[key] = 1
-            elif code == second["trainCode"]:
-                count = _generate_seat_count_for_today(
-                    row["availability"][seat_key], code, origin, destination, date, seat_key, today,
-                )
-                if count != -1 and count < 2:
-                    inventory[key] = 8
-        return inventory
+        inventory = DeviceView("railway12306", {}).query(
+            "twoPassengerSeatInventory",
+            {
+                "today": today,
+                "from": from_station,
+                "to": to_station,
+                "date": date,
+                "schedulePref": schedule_pref,
+                "seatType": seat_type,
+            },
+        )
+        return dict(inventory or {})
 
     @staticmethod
     def sample_my_ticket_date(env_state: dict[str, Any], rng) -> str:
@@ -1006,6 +557,51 @@ class Railway12306(BaseApp):
     def direct_trains(self) -> List[dict[str, Any]]:
         return self.query_state["directTrains"]
 
+    def _device_direct_trains(
+        self,
+        from_station: str,
+        to_station: str,
+        date: str,
+        *,
+        prefer_init: bool = False,
+    ) -> list[dict[str, Any]] | None:
+        """Read direct trains from DeviceView when the snapshot carries a device clock.
+
+        Returns None when the OD is outside the offline catalog (live API fallback)
+        or when the snapshot is a synthetic offline test fixture without a clock.
+        """
+        candidates = (
+            (self._init_state, self._state) if prefer_init else (self._state, self._init_state)
+        )
+        for state in candidates:
+            if not isinstance(state, dict):
+                continue
+            if "clock" not in state and "seatInventory" not in state:
+                continue
+            if not isinstance(state.get("clock"), dict):
+                continue
+            trains = DeviceView("railway12306", _railway_view_state(state)).query(
+                "directTrains",
+                {"from": from_station, "to": to_station, "date": date},
+            )
+            return trains if isinstance(trains, list) else None
+        return None
+
+    def _device_direct_trains_for_last_query(self) -> list[dict[str, Any]] | None:
+        summary = self.last_query_summary
+        if not isinstance(summary, dict):
+            return None
+        from_station = str(summary.get("from") or "")
+        to_station = str(summary.get("to") or "")
+        date = str(summary.get("date") or "")
+        if not (from_station and to_station and date):
+            return None
+        # Real app searches always record `count` in `lastQuerySummary`; synthetic
+        # live-test injections that override page `directTrains` omit `count`.
+        if "count" not in summary:
+            return None
+        return self._device_direct_trains(from_station, to_station, date)
+
     def pick_trains(
         self,
         preference: QueryPreference,
@@ -1020,7 +616,8 @@ class Railway12306(BaseApp):
         并列车次全部返回（可能 1 个或多个），供判定层用
         ``build_best_match_answer_checks`` 接受任一并列答案。
         """
-        trains = self.direct_trains
+        device_trains = self._device_direct_trains_for_last_query()
+        trains = device_trains if device_trains is not None else self.direct_trains
         if only_high_speed:
             trains = [t for t in trains if self.is_high_speed_train(t)]
         assert trains, (
@@ -1043,8 +640,10 @@ class Railway12306(BaseApp):
     def nearest_departing_train(self, current_ms: int) -> dict[str, Any]:
         current_dt = sim_datetime({"time": current_ms})
         current_minutes = current_dt.hour * 60 + current_dt.minute
+        device_trains = self._device_direct_trains_for_last_query()
+        source_trains = device_trains if device_trains is not None else self.direct_trains
         trains = sorted(
-            self.direct_trains,
+            source_trains,
             key=lambda train: (self.parse_hhmm(train["departTime"]), train["trainNo"]),
         )
         future_trains = [
@@ -1166,10 +765,19 @@ class Railway12306(BaseApp):
         from_station: str,
         to_station: str,
         *,
+        date: str | None = None,
         require_sellable: bool = False,
     ) -> dict[str, Any] | None:
-        """direct_trains 中同路线最早 G 字头车次；可选过滤"有任意可售席别"。"""
-        trains = self.trains_for_route(from_station, to_station, only_high_speed=True)
+        """同路线最早 G 字头车次；优先读 DeviceView，可选过滤"有任意可售席别"。"""
+        query_date = date or str((self.last_query_summary or {}).get("date") or "")
+        trains_override = (
+            self._device_direct_trains(from_station, to_station, query_date)
+            if query_date
+            else None
+        )
+        trains = self.trains_for_route(
+            from_station, to_station, only_high_speed=True, trains_override=trains_override,
+        )
         if require_sellable:
             trains = [t for t in trains if self.has_sellable_seat(t)]
         if not trains:
@@ -1189,7 +797,10 @@ class Railway12306(BaseApp):
         summary = self.last_query_summary or {}
         if str(summary.get("date") or "") != str(date):
             return None
-        trains = self.trains_for_route(from_station, to_station)
+        trains_override = self._device_direct_trains(from_station, to_station, date)
+        trains = self.trains_for_route(
+            from_station, to_station, trains_override=trains_override,
+        )
         prices = [
             float(seat["price"])
             for train in trains
@@ -1237,11 +848,7 @@ class Railway12306(BaseApp):
         ):
             return "not_ready", None
 
-        trains = None
-        if isinstance(self._init_state, dict) and ("clock" in self._init_state or "seatInventory" in self._init_state):
-            trains = DeviceView("railway12306", self._init_state).query(
-                "directTrains", {"from": from_station, "to": to_station, "date": date},
-            )
+        trains = self._device_direct_trains(from_station, to_station, date, prefer_init=True)
         target_train = self.pick_train_for_route_strict(
             schedule_pref,
             from_station=from_station,
@@ -1262,14 +869,16 @@ class Railway12306(BaseApp):
 
         Unlike inspect_booking_target, this does not filter by high-speed,
         schedule preference, or seat type — suitable for tasks like
-        "buy any return ticket".
+        "buy any return ticket". Reads authoritative inventory through DeviceView
+        whenever the state carries a device clock.
         """
         if not self.has_searched(
             from_station=from_station, to_station=to_station, date=date,
         ):
             return "not_ready"
 
-        trains = self.trains_for_route(from_station, to_station)
+        device_trains = self._device_direct_trains(from_station, to_station, date, prefer_init=True)
+        trains = self.trains_for_route(from_station, to_station, trains_override=device_trains)
         if not trains:
             return "no_ticket"
         if any(self.has_sellable_seat(t) for t in trains):

@@ -6,6 +6,7 @@ const ChevronLeft = IcNavBack, Search = IcSearch, Trash2 = IcDelete, X = IcClose
 import { useRedBookStore } from '../state';
 import { useRedBookSearchNotes, useRedBookSearchUsers } from '../data/view';
 import { DiscoveryFeed } from './HomePage';
+import { QueryErrorState } from '../components/QueryErrorState';
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import { strings, type StringKey } from '../res/strings';
 import { RedBookFlameIcon } from '../res/icons';
@@ -147,12 +148,12 @@ export const SearchPage: React.FC = () => {
   }, [activeTab, isFilterOpen, isSearching, searchParams, sortKey, nav]);
 
   // Matching and sorting run on the device server over the merged notes.
-  const { notes: sortedResults } = useRedBookSearchNotes(
+  const { notes: sortedResults, error: notesError, retry: retryNotes } = useRedBookSearchNotes(
     keyword,
     activeTab === 'searchpage_all' ? sortKey : 'comprehensive',
   );
 
-  const { users: userResults } = useRedBookSearchUsers(keyword);
+  const { users: userResults, error: usersError, retry: retryUsers } = useRedBookSearchUsers(keyword);
 
 
   // --- Render Components ---
@@ -402,7 +403,12 @@ export const SearchPage: React.FC = () => {
           >
               {activeTab === 'searchpage_all' && (
                   sortedResults.length > 0 ? (
-                      <DiscoveryFeed feed={sortedResults} />
+                      <>
+                          {notesError && <QueryErrorState compact onRetry={retryNotes} />}
+                          <DiscoveryFeed feed={sortedResults} />
+                      </>
+                  ) : notesError ? (
+                      <QueryErrorState onRetry={retryNotes} />
                   ) : (
                       <div className="py-20 text-center text-gray-400 text-sm">
                           {s.no_related_content_found}
@@ -412,25 +418,32 @@ export const SearchPage: React.FC = () => {
 
               {activeTab === 'users' && (
                   <div className="flex flex-col bg-app-surface">
-                      {userResults.length > 0 ? userResults.map(user => (
-                          <div
-                              key={user.id}
-                              className="flex items-center justify-between gap-3 border-b border-gray-50 p-4"
-                              {...bindNav(routes.user, { params: { userId: user.id } })}
-                          >
-                              <div className="flex min-w-0 flex-1 items-center gap-3">
-                                  <img src={user.avatar} className="w-[50px] h-[50px] rounded-full object-cover border border-gray-100" />
-                                  <div className="flex min-w-0 flex-col gap-0.5">
-                                      <div className="truncate text-[16px] text-app-text">{user.name}</div>
-                                      <div className="truncate text-[12px] text-app-text-muted">{s.followers} {Number(user.followers) > 9999 ? (Number(user.followers)/10000).toFixed(1) + s.k : user.followers}</div>
-                                      <div className="truncate text-[12px] text-app-text-muted">{s.rednote_id_2} {user.id}</div>
+                      {userResults.length > 0 ? (
+                          <>
+                              {usersError && <QueryErrorState compact onRetry={retryUsers} />}
+                              {userResults.map(user => (
+                                  <div
+                                      key={user.id}
+                                      className="flex items-center justify-between gap-3 border-b border-gray-50 p-4"
+                                      {...bindNav(routes.user, { params: { userId: user.id } })}
+                                  >
+                                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                                          <img src={user.avatar} className="w-[50px] h-[50px] rounded-full object-cover border border-gray-100" />
+                                          <div className="flex min-w-0 flex-col gap-0.5">
+                                              <div className="truncate text-[16px] text-app-text">{user.name}</div>
+                                              <div className="truncate text-[12px] text-app-text-muted">{s.followers} {Number(user.followers) > 9999 ? (Number(user.followers)/10000).toFixed(1) + s.k : user.followers}</div>
+                                              <div className="truncate text-[12px] text-app-text-muted">{s.rednote_id_2} {user.id}</div>
+                                          </div>
+                                      </div>
+                                      <button className="min-w-[72px] flex-shrink-0 whitespace-nowrap rounded-full border border-app-primary px-5 py-1.5 text-[13px] font-medium text-app-primary">
+                                          {s.following}
+                                      </button>
                                   </div>
-                              </div>
-                              <button className="min-w-[72px] flex-shrink-0 whitespace-nowrap rounded-full border border-app-primary px-5 py-1.5 text-[13px] font-medium text-app-primary">
-                                  {s.following}
-                              </button>
-                          </div>
-                      )) : (
+                              ))}
+                          </>
+                      ) : usersError ? (
+                          <QueryErrorState onRetry={retryUsers} />
+                      ) : (
                           <div className="py-20 text-center text-gray-400 text-sm">
                               {s.no_users_found}
                           </div>

@@ -8,6 +8,7 @@ import { useRedBookUsers } from '../data/view';
 import { useShallow } from 'zustand/react/shallow';
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import { routes } from '../routes';
+import { QueryErrorState } from '../components/QueryErrorState';
 export const FollowListPage: React.FC = () => {
   const s = useRedBookStrings();
   const [searchParams] = useSearchParams();
@@ -18,7 +19,7 @@ export const FollowListPage: React.FC = () => {
 
   // 1 = following, otherwise followers; canonical user order like before.
   const ids = (type === '1' ? user.followingIds : user.followerIds) || [];
-  const { users: userList } = useRedBookUsers(ids);
+  const { users: userList, error: usersError, retry: retryUsers } = useRedBookUsers(ids);
 
   return (
     <div className="h-full flex flex-col bg-app-surface">
@@ -79,6 +80,8 @@ export const FollowListPage: React.FC = () => {
                     );
                   })()
               ))
+          ) : usersError ? (
+             <QueryErrorState onRetry={retryUsers} />
           ) : (
              <div className="flex flex-col items-center justify-center pt-20 text-app-text-muted">
                  <span>{s.none}{title}</span>

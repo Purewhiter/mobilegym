@@ -133,26 +133,101 @@ const commands: AppModule<EbayDeviceState>['commands'] = {
 
 // ── Queries ─────────────────────────────────────────────────────────
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateEbayState(raw: unknown): EbayDeviceState {
+  if (!isPlainObject(raw)) {
+    throw new DeviceError(400, 'ebay state must be an object');
+  }
+  const unknown = Object.keys(raw).filter((k) => !ALLOWED_EBAY_KEYS.has(k));
+  if (unknown.length > 0) {
+    throw new DeviceError(400, `ebay state has unsupported key(s): ${unknown.join(', ')}`);
+  }
+
+  if (raw.user !== undefined && raw.user !== null && !isPlainObject(raw.user)) {
+    throw new DeviceError(400, 'ebay user must be an object or null');
+  }
+  for (const arrayKey of ['recentSearches', 'savedItems', 'cartItems', 'homeProducts', 'messages'] as const) {
+    if (raw[arrayKey] !== undefined && !Array.isArray(raw[arrayKey])) {
+      throw new DeviceError(400, `ebay ${arrayKey} must be an array`);
+    }
+  }
+  if (raw.settings !== undefined && !isPlainObject(raw.settings)) {
+    throw new DeviceError(400, 'ebay settings must be an object');
+  }
+  if (raw.search !== undefined) {
+    if (!isPlainObject(raw.search)) {
+      throw new DeviceError(400, 'ebay search must be an object');
+    }
+    if (raw.search.current !== undefined && !isPlainObject(raw.search.current)) {
+      throw new DeviceError(400, 'ebay search.current must be an object');
+    }
+    if (raw.search.history !== undefined && !Array.isArray(raw.search.history)) {
+      throw new DeviceError(400, 'ebay search.history must be an array');
+    }
+    if (raw.search.lastCompare !== undefined && raw.search.lastCompare !== null && !isPlainObject(raw.search.lastCompare)) {
+      throw new DeviceError(400, 'ebay search.lastCompare must be an object or null');
+    }
+  }
+  if (raw.products !== undefined) {
+    if (Array.isArray(raw.products)) {
+      for (const item of raw.products) {
+        if (!isPlainObject(item)) {
+          throw new DeviceError(400, 'ebay products array items must be objects');
+        }
+      }
+    } else if (isPlainObject(raw.products)) {
+      for (const [id, patch] of Object.entries(raw.products)) {
+        if (patch !== null && !isPlainObject(patch)) {
+          throw new DeviceError(400, `ebay products[${id}] must be an object or null`);
+        }
+      }
+    } else {
+      throw new DeviceError(400, 'ebay products must be an array or object');
+    }
+  }
+
+  return raw as EbayDeviceState;
+}
+
+function normalizePriceBound(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return '';
+}
+
 function normalizeSearchParams(args: Record<string, unknown>): EbaySearchParams {
-  const priceRange = (args.priceRange && typeof args.priceRange === 'object')
+  const priceRange = isPlainObject(args.priceRange)
     ? args.priceRange as { min?: unknown; max?: unknown }
     : {};
+  const buyingFormat = (typeof args.buyingFormat === 'string' && args.buyingFormat)
+    ? args.buyingFormat as EbaySearchParams['buyingFormat']
+    : 'all';
+  const sortOption = (typeof args.sortOption === 'string' && args.sortOption)
+    ? args.sortOption as EbaySearchParams['sortOption']
+    : 'bestMatch';
   return {
     searchQuery: typeof args.searchQuery === 'string'
       ? args.searchQuery
       : (typeof args.query === 'string' ? args.query : ''),
-    buyingFormat: (args.buyingFormat as EbaySearchParams['buyingFormat']) ?? 'all',
-    selectedCategoryId: (args.selectedCategoryId as string | null) ?? null,
+    buyingFormat,
+    selectedCategoryId: typeof args.selectedCategoryId === 'string' && args.selectedCategoryId
+      ? args.selectedCategoryId
+      : null,
     selectedBrands: Array.isArray(args.selectedBrands) ? args.selectedBrands.map(String) : [],
-    selectedLocation: (args.selectedLocation as string | null) ?? null,
+    selectedLocation: typeof args.selectedLocation === 'string' && args.selectedLocation
+      ? args.selectedLocation
+      : null,
     freeShippingOnly: Boolean(args.freeShippingOnly),
     selectedConditions: Array.isArray(args.selectedConditions) ? args.selectedConditions.map(String) : [],
     priceRange: {
-      min: typeof priceRange.min === 'string' ? priceRange.min : '',
-      max: typeof priceRange.max === 'string' ? priceRange.max : '',
+      min: normalizePriceBound(priceRange.min),
+      max: normalizePriceBound(priceRange.max),
     },
-    sortOption: (args.sortOption as EbaySearchParams['sortOption']) ?? 'bestMatch',
-    ...(args.limit !== undefined ? { limit: Number(args.limit) } : {}),
+    sortOption,
+    ...(args.limit !== undefined && args.limit !== null ? { limit: Number(args.limit) } : {}),
   };
 }
 
@@ -171,17 +246,7 @@ export function createEbayModule(): AppModule<EbayDeviceState> {
     loadCatalog,
     materialize() {},
     exportState: ctx => ctx.state,
-    importState(raw) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new DeviceError(400, 'ebay state must be an object');
-      }
-      const source = raw as Record<string, unknown>;
-      const unknown = Object.keys(source).filter((k) => !ALLOWED_EBAY_KEYS.has(k));
-      if (unknown.length > 0) {
-        throw new DeviceError(400, `ebay state has unsupported key(s): ${unknown.join(', ')}`);
-      }
-      return raw as EbayDeviceState;
-    },
+    importState: validateEbayState,
     commands,
     queries,
   };

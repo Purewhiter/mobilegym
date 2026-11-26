@@ -8,16 +8,31 @@ function isComment(value: Comment | null | undefined): value is Comment {
   return Boolean(value);
 }
 
-export function useRedditComments(postId: string | null | undefined): Comment[] {
-  const { data: fixture } = useDeviceQuery<Comment[]>(
+export function useRedditCommentsQuery(postId: string | null | undefined): {
+  comments: Comment[];
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+} {
+  const { data: fixture, loading, error, retry } = useDeviceQuery<Comment[]>(
     'reddit', 'postComments', { postId }, Boolean(postId), { catalog: true },
   );
   const commentsTable = useRedditStore((state) => state.comments);
 
-  return useMemo(
+  const comments = useMemo(
     () => (postId ? resolveRedditComments(Array.isArray(fixture) ? fixture : [], commentsTable, postId) : []),
     [fixture, commentsTable, postId],
   );
+  return {
+    comments,
+    loading: Boolean(postId) && loading,
+    error: postId ? error : undefined,
+    retry,
+  };
+}
+
+export function useRedditComments(postId: string | null | undefined): Comment[] {
+  return useRedditCommentsQuery(postId).comments;
 }
 
 export function useMyRedditComments(): Comment[] {

@@ -182,6 +182,62 @@ const SEAT_CODE_RATE: Record<string, number> = {
   '2': 22, '1': 23, 'F': 31, 'A': 101, 'I': 34, 'J': 35, 'D': 29, 'W': 100,
 };
 
+export interface CatalogRouteCandidate {
+  trainCode: string;
+  fromCode: string;
+  toCode: string;
+  fromStation: string;
+  toStation: string;
+  startTime: string;
+  arriveTime: string;
+  lishi: string;
+  seatTypes: string[];
+  availability: Record<string, number>;
+}
+
+export interface CatalogAvailableTrain extends CatalogRouteCandidate {
+  generatedAvailability: Record<string, number>;
+}
+
+export interface BookableTrip {
+  from_station: string;
+  to_station: string;
+  date: string;
+  schedule_pref: string;
+  seat_type: string;
+}
+
+export interface BookableTripsOptions {
+  today: string;
+  routes: Array<[string, string]>;
+  dateRangeDays: [number, number];
+  seatTypes: string[];
+  schedulePrefs: string[];
+  onlyHighSpeed?: boolean;
+  minDistinctTrains?: number;
+  resolveSeatCount?: SeatCountResolver;
+}
+
+export interface TripBookableOptions {
+  today: string;
+  from: string;
+  to: string;
+  date: string;
+  schedulePref: string;
+  seatType: string;
+  onlyHighSpeed?: boolean;
+  resolveSeatCount?: SeatCountResolver;
+}
+
+export interface TwoPassengerInventoryOptions {
+  today: string;
+  from: string;
+  to: string;
+  date: string;
+  schedulePref: string;
+  seatType: string;
+}
+
 export interface TrainCatalog {
   /** 直达：null = catalog 未覆盖该 OD（应落到真实 API）；[] = 覆盖但确实无车次 */
   queryDirect(
@@ -213,14 +269,142 @@ export interface TrainCatalog {
   ): { fromCode: string; toCode: string; seatKey: string; generatedCount: number } | null;
   /** 将库存覆盖键归一为 `${date}|${trainCode}|${fromCode}|${toCode}|${seatKey}`。 */
   normalizeInventoryKey(rawKey: string): string | null;
+  /** 车站与城市元数据（供 DeviceView 查询使用）。 */
+  stationsInfo(): {
+    meta: CatalogJson['meta'];
+    stationCodeMap: Record<string, string>;
+    cityStations: Record<string, string[]>;
+  };
+  /** 按站点匹配规则筛选路线候选（城市名模糊匹配，具体站名精确匹配）。 */
+  routeCandidates(fromName: string, toName: string, onlyHighSpeed?: boolean): CatalogRouteCandidate[];
+  /** 生成指定日期可售车次及有效余票（融合 session 库存覆盖与有效订单扣减）。 */
+  availableTrains(
+    fromName: string,
+    toName: string,
+    date: string,
+    today: string,
+    onlyHighSpeed?: boolean,
+    resolveSeatCount?: SeatCountResolver,
+  ): CatalogAvailableTrain[];
+  /** 批量枚举给定路线/日期窗口/席别/偏好下可购票组合。 */
+  listBookableTrips(options: BookableTripsOptions): BookableTrip[];
+  /** 判定单条行程在当前 catalog+库存下是否可购票。 */
+  isTripBookable(options: TripBookableOptions): boolean;
+  /** 构造双人购票任务的库存覆盖（首班仅余 1 张，次班保证至少 2 张）。 */
+  buildTwoPassengerSeatInventory(options: TwoPassengerInventoryOptions): Record<string, number>;
   meta: CatalogJson['meta'];
+}
+
+const utcDateFmt = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+function addDaysISO(dateStr: string, offsetDays: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!m) return dateStr;
+  return utcDateFmt.format(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + offsetDays));
+}
+
+function normStationText(value: string): string {
+  return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '').replace(/[－—–]/g, '-');
+}
+
+function stationToCity(station: string): string {
+  let s = String(station ?? '').trim();
+  if (!s) return s;
+  const suffixes = ['站', '东', '西', '南', '北', '虹桥'];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const suf of suffixes) {
+      if (s.endsWith(suf) && s.length - suf.length >= 2) {
+        s = s.slice(0, -suf.length);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return s.trim();
+}
+
+function matchesStationName(query: string, actual: string): boolean {
+  const nq = normStationText(query);
+  const na = normStationText(actual);
+  if (nq === na) return true;
+  const queryCity = stationToCity(query);
+  if (nq !== normStationText(queryCity)) return false;
+  return actual.trim().startsWith(queryCity);
+}
+
+function isSellableCount(count: number | undefined): boolean {
+  return count === -1 || (typeof count === 'number' && count > 0);
+}
+
+function parseHHmmMinutes(value: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? '').trim());
+  if (!m) return Number.MAX_SAFE_INTEGER;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (hour === 24 && minute === 0) return 24 * 60;
+  return hour * 60 + minute;
+}
+
+function parseLishiMinutes(value: string): number {
+  const text = String(value ?? '').trim();
+  const hhmm = /^(\d{1,2}):(\d{2})$/.exec(text);
+  if (hhmm) return Number(hhmm[1]) * 60 + Number(hhmm[2]);
+  const hm = /(\d+)\s*小时/.exec(text);
+  const mm = /(\d+)\s*分/.exec(text);
+  if (hm || mm) return (hm ? Number(hm[1]) : 0) * 60 + (mm ? Number(mm[1]) : 0);
+  return Number.MAX_SAFE_INTEGER;
+}
+
+function compareTrainByPref(
+  a: Pick<CatalogRouteCandidate, 'startTime' | 'lishi' | 'trainCode'>,
+  b: Pick<CatalogRouteCandidate, 'startTime' | 'lishi' | 'trainCode'>,
+  preference: string,
+): number {
+  const sa = parseHHmmMinutes(a.startTime);
+  const sb = parseHHmmMinutes(b.startTime);
+  if (preference === 'earliest') {
+    if (sa !== sb) return sa - sb;
+    return a.trainCode < b.trainCode ? -1 : a.trainCode > b.trainCode ? 1 : 0;
+  }
+  if (preference === 'latest') {
+    if (sa !== sb) return sb - sa;
+    return a.trainCode < b.trainCode ? -1 : a.trainCode > b.trainCode ? 1 : 0;
+  }
+  if (preference === 'fastest') {
+    const da = parseLishiMinutes(a.lishi);
+    const db = parseLishiMinutes(b.lishi);
+    if (da !== db) return da - db;
+    if (sa !== sb) return sa - sb;
+    return a.trainCode < b.trainCode ? -1 : a.trainCode > b.trainCode ? 1 : 0;
+  }
+  throw new Error(`Unknown preference: ${preference}`);
+}
+
+function pickCatalogTrain<T extends Pick<CatalogRouteCandidate, 'startTime' | 'lishi' | 'trainCode'>>(
+  trains: readonly T[],
+  preference: string,
+): T | null {
+  if (trains.length === 0) return null;
+  let best = trains[0];
+  for (let i = 1; i < trains.length; i += 1) {
+    if (compareTrainByPref(trains[i], best, preference) < 0) {
+      best = trains[i];
+    }
+  }
+  return best;
 }
 
 export function createTrainCatalog(c: CatalogJson): TrainCatalog {
   const _catalog = c;
   // 反查：stationName → stationCode[]；可能一名多码（实际无，但防御）。
   const _nameToCodes = new Map<string, string[]>();
+  const _knownCodes = new Map<string, string>();
   for (const [code, name] of Object.entries(c.stationCodeMap)) {
+    _knownCodes.set(code, name);
     const arr = _nameToCodes.get(name) ?? [];
     if (!arr.includes(code)) arr.push(code);
     _nameToCodes.set(name, arr);
@@ -228,14 +412,21 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
   // 内部车次编号 → 车次号（经停站查询按 trainNo）
   const _codeByTrainNo = new Map<string, string>();
   for (const [code, train] of Object.entries(c.trains)) _codeByTrainNo.set(train.trainNo, code);
-  // 按 OD 组织：`${fromCode}|${toCode}` → entries[]
+  // 按 OD 组织：`${fromCode}|${toCode}` → entries[]，同时记住原始遍历顺序以保持完全一致的并列顺序
   const _byOD = new Map<string, CatalogEntry[]>();
+  const _entryOrder = new WeakMap<CatalogEntry, number>();
+  let orderIdx = 0;
   for (const e of Object.values(c.availability)) {
+    _entryOrder.set(e, orderIdx);
+    orderIdx += 1;
+    if (!_knownCodes.has(e.fromCode)) _knownCodes.set(e.fromCode, e.fromCode);
+    if (!_knownCodes.has(e.toCode)) _knownCodes.set(e.toCode, e.toCode);
     const key = `${e.fromCode}|${e.toCode}`;
     const arr = _byOD.get(key) ?? [];
     arr.push(e);
     _byOD.set(key, arr);
   }
+  const _routeCandidatesCache = new Map<string, CatalogRouteCandidate[]>();
 
   /**
    * 判断一个站名/城市名是否属于已爬取的 22 个城市。
@@ -641,6 +832,217 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
     });
   }
 
+  function matchingCodesForStationQuery(query: string): string[] {
+    const codes: string[] = [];
+    for (const [code, name] of _knownCodes) {
+      if (matchesStationName(query, name)) codes.push(code);
+    }
+    return codes;
+  }
+
+  function routeCandidates(
+    fromName: string,
+    toName: string,
+    onlyHighSpeed = false,
+  ): CatalogRouteCandidate[] {
+    const cacheKey = `${fromName}\0${toName}\0${onlyHighSpeed ? '1' : '0'}`;
+    const cached = _routeCandidatesCache.get(cacheKey);
+    if (cached) return cached;
+
+    const fromCodes = matchingCodesForStationQuery(fromName);
+    const toCodes = matchingCodesForStationQuery(toName);
+    const matched: CatalogEntry[] = [];
+    for (const fc of fromCodes) {
+      for (const tc of toCodes) {
+        const entries = _byOD.get(`${fc}|${tc}`);
+        if (!entries) continue;
+        for (const e of entries) {
+          if (onlyHighSpeed && !e.trainCode.toUpperCase().startsWith('G')) continue;
+          matched.push(e);
+        }
+      }
+    }
+    matched.sort((a, b) => (_entryOrder.get(a) ?? 0) - (_entryOrder.get(b) ?? 0));
+    const candidates: CatalogRouteCandidate[] = matched.map((e) => ({
+      trainCode: e.trainCode,
+      fromCode: e.fromCode,
+      toCode: e.toCode,
+      fromStation: _catalog.stationCodeMap[e.fromCode] ?? e.fromCode,
+      toStation: _catalog.stationCodeMap[e.toCode] ?? e.toCode,
+      startTime: e.startTime,
+      arriveTime: e.arriveTime,
+      lishi: e.lishi,
+      seatTypes: e.seatTypes,
+      availability: e.availability,
+    }));
+    _routeCandidatesCache.set(cacheKey, candidates);
+    return candidates;
+  }
+
+  function availableTrains(
+    fromName: string,
+    toName: string,
+    date: string,
+    today: string,
+    onlyHighSpeed = false,
+    resolveSeatCount?: SeatCountResolver,
+  ): CatalogAvailableTrain[] {
+    const out: CatalogAvailableTrain[] = [];
+    for (const item of routeCandidates(fromName, toName, onlyHighSpeed)) {
+      const generated: Record<string, number> = {};
+      let sellable = false;
+      for (const [seatKey, baseCount] of Object.entries(item.availability)) {
+        const generatedCount = generateSeatCount(
+          baseCount,
+          item.trainCode,
+          item.fromCode,
+          item.toCode,
+          date,
+          seatKey,
+          today,
+        );
+        const count = resolveSeatCount
+          ? resolveSeatCount({
+              trainCode: item.trainCode,
+              fromCode: item.fromCode,
+              toCode: item.toCode,
+              date,
+              seatKey,
+              generatedCount,
+            })
+          : generatedCount;
+        generated[seatKey] = count;
+        if (isSellableCount(count)) sellable = true;
+      }
+      if (!sellable) continue;
+      out.push({ ...item, generatedAvailability: generated });
+    }
+    return out;
+  }
+
+  function listBookableTrips(options: BookableTripsOptions): BookableTrip[] {
+    const {
+      today,
+      routes,
+      dateRangeDays: [startDay, endDay],
+      seatTypes,
+      schedulePrefs,
+      onlyHighSpeed = true,
+      minDistinctTrains = 1,
+      resolveSeatCount,
+    } = options;
+    const seatKeyByType = new Map<string, string>();
+    for (const st of seatTypes) {
+      const key = SEAT_NAME_TO_KEY[st.trim()];
+      if (key) seatKeyByType.set(st, key);
+    }
+
+    const candidates: BookableTrip[] = [];
+    for (const [fromStation, toStation] of routes) {
+      let eligibleSeats: Set<string> | null = null;
+      if (minDistinctTrains > 1) {
+        const routeRows = routeCandidates(fromStation, toStation, onlyHighSpeed);
+        eligibleSeats = new Set<string>();
+        for (const [seatType, seatKey] of seatKeyByType) {
+          const codes = new Set<string>();
+          for (const row of routeRows) {
+            if (Object.prototype.hasOwnProperty.call(row.availability, seatKey)) {
+              codes.add(row.trainCode);
+            }
+          }
+          if (codes.size >= minDistinctTrains) eligibleSeats.add(seatType);
+        }
+        if (eligibleSeats.size === 0) continue;
+      }
+
+      for (let offset = startDay; offset <= endDay; offset += 1) {
+        const date = addDaysISO(today, offset);
+        const avail = availableTrains(fromStation, toStation, date, today, onlyHighSpeed, resolveSeatCount);
+        if (avail.length === 0) continue;
+        for (const pref of schedulePrefs) {
+          const target = pickCatalogTrain(avail, pref);
+          if (!target) continue;
+          for (const seatType of seatTypes) {
+            if (eligibleSeats && !eligibleSeats.has(seatType)) continue;
+            const seatKey = seatKeyByType.get(seatType);
+            if (!seatKey) continue;
+            if (isSellableCount(target.generatedAvailability[seatKey])) {
+              candidates.push({
+                from_station: fromStation,
+                to_station: toStation,
+                date,
+                schedule_pref: pref,
+                seat_type: seatType,
+              });
+            }
+          }
+        }
+      }
+    }
+    return candidates;
+  }
+
+  function isTripBookable(options: TripBookableOptions): boolean {
+    const {
+      today,
+      from,
+      to,
+      date,
+      schedulePref,
+      seatType,
+      onlyHighSpeed = true,
+      resolveSeatCount,
+    } = options;
+    const seatKey = SEAT_NAME_TO_KEY[seatType.trim()];
+    if (!seatKey) return false;
+    const avail = availableTrains(from, to, date, today, onlyHighSpeed, resolveSeatCount);
+    const target = pickCatalogTrain(avail, schedulePref);
+    if (!target) return false;
+    return isSellableCount(target.generatedAvailability[seatKey]);
+  }
+
+  function buildTwoPassengerSeatInventory(options: TwoPassengerInventoryOptions): Record<string, number> {
+    const { today, from, to, date, schedulePref, seatType } = options;
+    const seatKey = SEAT_NAME_TO_KEY[seatType.trim()];
+    if (!seatKey) throw new Error(`Unknown seat type: ${seatType}`);
+    const rows = routeCandidates(from, to, true).filter(
+      (row) => Object.prototype.hasOwnProperty.call(row.availability, seatKey),
+    );
+    const first = pickCatalogTrain(rows, schedulePref);
+    if (!first) {
+      throw new Error(`No G-trains with ${seatType} on ${from}–${to}`);
+    }
+    const second = pickCatalogTrain(
+      rows.filter((row) => row.trainCode !== first.trainCode),
+      schedulePref,
+    );
+    if (!second) {
+      throw new Error(`Two distinct G-trains required on ${from}–${to}`);
+    }
+
+    const inventory: Record<string, number> = {};
+    for (const row of rows) {
+      const key = `${date}|${row.trainCode}|${row.fromCode}|${row.toCode}|${seatKey}`;
+      if (row.trainCode === first.trainCode) {
+        inventory[key] = 1;
+      } else if (row.trainCode === second.trainCode) {
+        const count = generateSeatCount(
+          row.availability[seatKey],
+          row.trainCode,
+          row.fromCode,
+          row.toCode,
+          date,
+          seatKey,
+          today,
+        );
+        if (count !== -1 && count < 2) {
+          inventory[key] = 8;
+        }
+      }
+    }
+    return inventory;
+  }
+
   return {
     queryDirect,
     queryTransfer,
@@ -648,6 +1050,16 @@ export function createTrainCatalog(c: CatalogJson): TrainCatalog {
     departureTime: (trainCode, from, to) => findSegmentEntry(trainCode, from, to)?.startTime,
     resolveSegmentSeat,
     normalizeInventoryKey,
+    stationsInfo: () => ({
+      meta: _catalog.meta,
+      stationCodeMap: _catalog.stationCodeMap,
+      cityStations: _catalog.cityStations,
+    }),
+    routeCandidates,
+    availableTrains,
+    listBookableTrips,
+    isTripBookable,
+    buildTwoPassengerSeatInventory,
     meta: c.meta,
   };
 }

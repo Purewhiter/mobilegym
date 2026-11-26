@@ -9,6 +9,7 @@ import { Note } from '../types';
 import { IcShare, IcScan, IcExpand, IcCollapse, IcNavForward, IcMenu, IcSearch } from '../res/icons';
 const Share2 = IcShare, ScanLine = IcScan, ChevronDown = IcExpand, ChevronUp = IcCollapse, ChevronRight = IcNavForward, Menu = IcMenu, Search = IcSearch;
 import { Drawer } from '../components/Drawer';
+import { QueryErrorState } from '../components/QueryErrorState';
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import { strings, type StringKey } from '../res/strings';
 import { RedBookPlayIcon, RedBookHeartFilledIcon, RedBookHeartOutlineIcon, RedBookHeartIcon, RedBookCommentIcon, RedBookPeopleIcon } from '../res/icons';
@@ -325,14 +326,24 @@ const FollowFeed: React.FC = () => {
     const s = useRedBookStrings();
     const followed = useRedBookFeed({ authorIds: followedUserIds });
     // Mock: if no followed notes, show some random ones to simulate the screenshot look
-    const fallback = useRedBookFeed({ limit: 6 }, !followed.loading && followed.notes.length === 0);
+    const fallback = useRedBookFeed({ limit: 6 }, !followed.loading && !followed.error && followed.notes.length === 0);
     const followedNotes = followed.notes.length > 0 ? followed.notes : fallback.notes;
+    const feedError = followed.error ?? (followed.notes.length === 0 ? fallback.error : undefined);
+    const retryFeed = () => {
+        if (followed.error) followed.retry();
+        if (fallback.error) fallback.retry();
+    };
     
     return (
         <div className="flex flex-col">
             <FollowUpdates />
             {followedNotes.length > 0 ? (
-                <DiscoveryFeed feed={followedNotes} showTime={true} />
+                <>
+                    {feedError && <QueryErrorState compact onRetry={retryFeed} />}
+                    <DiscoveryFeed feed={followedNotes} showTime={true} />
+                </>
+            ) : feedError ? (
+                <QueryErrorState onRetry={retryFeed} />
             ) : (
                 <div className="py-20 flex flex-col items-center justify-center text-gray-400">
                     <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mb-4">
@@ -702,10 +713,17 @@ export const HomePage: React.FC = () => {
                 </div>
             </div>
           )}
-          <DiscoveryFeed
-            feed={discover.notes.slice(0, displayCount)}
-          />
-          <div className="py-4 text-center text-xs text-gray-300">- THE END -</div>
+          {discover.error && discover.notes.length === 0 ? (
+            <QueryErrorState onRetry={discover.retry} />
+          ) : (
+            <>
+              {discover.error && <QueryErrorState compact onRetry={discover.retry} />}
+              <DiscoveryFeed
+                feed={discover.notes.slice(0, displayCount)}
+              />
+              <div className="py-4 text-center text-xs text-gray-300">- THE END -</div>
+            </>
+          )}
         </div>
 
         {/* Follow */}
@@ -730,7 +748,14 @@ export const HomePage: React.FC = () => {
           style={{ display: activeTab === 'city' ? 'block' : 'none' }}
           onScroll={handleScroll}
         >
-          <HotFeed feed={hot.notes} />
+          {hot.error && hot.notes.length === 0 ? (
+            <QueryErrorState onRetry={hot.retry} />
+          ) : (
+            <>
+              {hot.error && <QueryErrorState compact onRetry={hot.retry} />}
+              <HotFeed feed={hot.notes} />
+            </>
+          )}
         </div>
       </div>
 

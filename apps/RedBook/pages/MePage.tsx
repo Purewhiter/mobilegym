@@ -5,6 +5,7 @@ import { useRedBookNotes } from '../data/view';
 import { IcSettings, IcMenu, IcShare, IcScan, IcLock, IcContacts, IcClock, IcLightbulb, IcAdd, IcImage, IcSearch } from '../res/icons';
 const Settings = IcSettings, Menu = IcMenu, Share2 = IcShare, ScanLine = IcScan, Lock = IcLock, Users = IcContacts, Clock = IcClock, Lightbulb = IcLightbulb, Plus = IcAdd, ImageIcon = IcImage, Search = IcSearch;
 import { Drawer } from '../components/Drawer';
+import { QueryErrorState } from '../components/QueryErrorState';
 import { useLocation } from 'react-router-dom';
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import { routes } from '../routes';
@@ -52,7 +53,7 @@ export const MePage: React.FC = () => {
           : activeTab === 'likes'
               ? user.likedNotes || []
               : [];
-  const { notes: displayNotes } = useRedBookNotes(tabIds, activeTab === 'notes' ? 'ids' : 'feed');
+  const { notes: displayNotes, error: notesError, retry: retryNotes } = useRedBookNotes(tabIds, activeTab === 'notes' ? 'ids' : 'feed');
 
   const handleScroll = () => {
       if (containerRef.current) {
@@ -336,6 +337,8 @@ export const MePage: React.FC = () => {
                             </div>
                         ))}
                     </div>
+                ) : notesError ? (
+                    <QueryErrorState onRetry={retryNotes} />
                 ) : (
                     <div className="flex flex-col items-center justify-center py-20 text-app-text-muted">
                         <div className="w-24 h-24 bg-gray-50 rounded-full flex items-center justify-center mb-3">

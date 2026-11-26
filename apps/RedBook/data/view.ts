@@ -113,7 +113,7 @@ const EMPTY_NOTES: Note[] = [];
 const EMPTY_AUTHORS: Record<string, User> = {};
 
 function useNotesQuery(name: string, args: Record<string, unknown>, enabled = true, keepPrevious = false) {
-  const { data, loading } = useDeviceQuery<NotesResult>('redbook', name, args, enabled, { keepPrevious });
+  const { data, loading, error, retry } = useDeviceQuery<NotesResult>('redbook', name, args, enabled, { keepPrevious });
   useEffect(() => primeUsers(data?.authors), [data]);
   const authorsById = useMemo(
     () => (data ? (Object.fromEntries(data.authors.map(u => [u.id, u])) as Record<string, User>) : EMPTY_AUTHORS),
@@ -124,6 +124,8 @@ function useNotesQuery(name: string, args: Record<string, unknown>, enabled = tr
     authorsById,
     total: data?.total ?? data?.items.length ?? 0,
     loading,
+    error,
+    retry,
   };
 }
 
@@ -152,8 +154,8 @@ export function useRedBookNotes(ids: string[], order: 'ids' | 'feed' = 'ids', en
 }
 
 export function useRedBookNote(id: string | undefined) {
-  const { notes, loading } = useNotesQuery('note', { id }, Boolean(id));
-  return { note: notes[0] as Note | undefined, loading };
+  const { notes, loading, error, retry } = useNotesQuery('note', { id }, Boolean(id));
+  return { note: notes[0] as Note | undefined, loading, error, retry };
 }
 
 export function useRedBookSearchNotes(keyword: string, sort: string) {
@@ -166,20 +168,20 @@ const EMPTY_USERS: User[] = [];
 
 /** Users by id, in canonical order (current user, catalog, runtime-only). */
 export function useRedBookUsers(ids: string[], enabled = true) {
-  const { data, loading } = useDeviceQuery<User[]>('redbook', 'usersByIds', { ids }, enabled && ids.length > 0);
+  const { data, loading, error, retry } = useDeviceQuery<User[]>('redbook', 'usersByIds', { ids }, enabled && ids.length > 0);
   useEffect(() => primeUsers(data), [data]);
   const users = ids.length ? (data ?? EMPTY_USERS) : EMPTY_USERS;
   const byId = useMemo(() => Object.fromEntries(users.map(u => [u.id, u])) as Record<string, User>, [users]);
-  return { users, byId, loading };
+  return { users, byId, loading, error, retry };
 }
 
 /** One user with live counts; `null` once the server says the user does not exist. */
 export function useRedBookUser(id: string | undefined) {
-  const { data, loading } = useDeviceQuery<User | null>('redbook', 'user', { id }, Boolean(id));
-  return { user: data, loading };
+  const { data, loading, error, retry } = useDeviceQuery<User | null>('redbook', 'user', { id }, Boolean(id));
+  return { user: data, loading, error, retry };
 }
 
 export function useRedBookSearchUsers(keyword: string) {
-  const { data, loading } = useDeviceQuery<User[]>('redbook', 'searchUsers', { keyword }, Boolean(keyword));
-  return { users: data ?? EMPTY_USERS, loading };
+  const { data, loading, error, retry } = useDeviceQuery<User[]>('redbook', 'searchUsers', { keyword }, Boolean(keyword));
+  return { users: data ?? EMPTY_USERS, loading, error, retry };
 }

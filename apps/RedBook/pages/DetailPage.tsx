@@ -8,6 +8,7 @@ import { REDBOOK_CONFIG } from '../data';
 import { IcNavBack, IcShare, IcMore, IcMessageCircle, IcStar, IcHeart, IcSend, IcQuote, IcFrown, IcReply, IcAt, IcSmile, IcImage, IcFilter, IcCheck } from '../res/icons';
 const ChevronLeft = IcNavBack, Share2 = IcShare, MoreHorizontal = IcMore, MessageCircle = IcMessageCircle, Star = IcStar, Heart = IcHeart, Send = IcSend, Quote = IcQuote, Frown = IcFrown, Reply = IcReply, AtSign = IcAt, Smile = IcSmile, ImageIcon = IcImage, ListFilter = IcFilter, Check = IcCheck;
 import { ShareModal } from '../components/ShareModal';
+import { QueryErrorState } from '../components/QueryErrorState';
 import { formatPostTime, formatCommentTime } from '../utils/dateUtils';
 import { useRedBookGestures } from '../hooks/useRedBookGestures';
 import { UserPagePreview } from './UserPage';
@@ -28,7 +29,7 @@ export const DetailPage: React.FC = () => {
     toggleCommentLike: s.toggleCommentLike,
     addToHistory: s.addToHistory,
   })));
-  const { note, loading: noteLoading } = useRedBookNote(id);
+  const { note, loading: noteLoading, error: noteError, retry: retryNote } = useRedBookNote(id);
   const noteAuthor = useRedBookAuthor(note?.authorId ?? '');
   const author = note ? (note.authorId === user.id ? user : noteAuthor) : null;
 
@@ -229,6 +230,23 @@ export const DetailPage: React.FC = () => {
   };
 
   if (!note) {
+    if (noteError) {
+      return (
+        <div className="h-full w-full flex flex-col bg-app-surface">
+          <div className="flex-shrink-0 pt-12 px-4 pb-4 flex items-center border-b border-gray-100">
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-all bg-transparent"
+              {...bindBack()}
+            >
+              <ChevronLeft size={28} className="text-gray-900" />
+            </div>
+          </div>
+          <div className="flex-1 flex items-center justify-center">
+            <QueryErrorState onRetry={retryNote} />
+          </div>
+        </div>
+      );
+    }
     // Still loading: blank, not "not found".
     if (noteLoading) return <div className="h-full w-full bg-app-surface" />;
     return <div className="h-full w-full flex items-center justify-center">{s.note_not_found}</div>;
