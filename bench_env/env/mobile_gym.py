@@ -42,10 +42,11 @@ _WRITABLE_OS_KEYS: tuple[str, ...] = (
 _PAINT_IDLE_BARRIER_JS = """async ({quietMs, timeoutMs}) => {
     const deadline = Date.now() + Math.max(0, timeoutMs);
     const remain = () => Math.max(0, deadline - Date.now());
-    const waitBounded = (p, ms) => Promise.race([
-        Promise.resolve(p),
-        new Promise((r) => setTimeout(r, Math.max(0, ms))),
-    ]);
+    const waitBounded = (p, ms) => new Promise((resolve) => {
+        const timer = setTimeout(resolve, Math.max(0, ms));
+        const finish = () => { clearTimeout(timer); resolve(); };
+        Promise.resolve(p).then(finish, finish);
+    });
     if (typeof window.__DEVICE__?.whenIdle === 'function') {
         await waitBounded(window.__DEVICE__.whenIdle(), remain());
     }
@@ -57,10 +58,12 @@ _PAINT_IDLE_BARRIER_JS = """async ({quietMs, timeoutMs}) => {
         timeoutMs: Math.max(100, remain()),
     });
     const nextFrame = () => new Promise((resolve) => {
+        let done = false;
+        const finish = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
+        const timer = setTimeout(finish, 50);
         if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(() => resolve());
+            requestAnimationFrame(finish);
         }
-        setTimeout(resolve, 50);
     });
     await nextFrame();
     await nextFrame();
@@ -1418,20 +1421,23 @@ class MobileGymEnv(BaseMobileEnv):
                 if (!os?.openApp) return {usedBarrier: false};
 
                 const nextFrame = () => new Promise((resolve) => {
+                    let done = false;
+                    const finish = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
+                    const timer = setTimeout(finish, 50);
                     if (typeof requestAnimationFrame === 'function') {
-                        requestAnimationFrame(() => resolve());
+                        requestAnimationFrame(finish);
                     }
-                    setTimeout(resolve, 50);
                 });
 
                 const settleOne = async () => {
                     const deadline = Date.now() + perAppTimeoutMs;
                     const remain = () => Math.max(0, deadline - Date.now());
                     if (typeof window.__DEVICE__?.whenIdle === 'function') {
-                        await Promise.race([
-                            Promise.resolve(window.__DEVICE__.whenIdle()),
-                            new Promise((r) => setTimeout(r, remain())),
-                        ]);
+                        await new Promise((resolve) => {
+                            const timer = setTimeout(resolve, remain());
+                            const finish = () => { clearTimeout(timer); resolve(); };
+                            Promise.resolve(window.__DEVICE__.whenIdle()).then(finish, finish);
+                        });
                     }
                     if (typeof window.__SIM__?.waitForIdle === 'function') {
                         await window.__SIM__.waitForIdle({

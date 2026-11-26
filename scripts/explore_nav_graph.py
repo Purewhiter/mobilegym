@@ -305,18 +305,21 @@ class Device:
                         const deadline = Date.now() + timeoutMs;
                         const remain = () => Math.max(0, deadline - Date.now());
                         if (typeof window.__DEVICE__?.whenIdle === 'function') {
-                            await Promise.race([
-                                Promise.resolve(window.__DEVICE__.whenIdle()),
-                                new Promise((r) => setTimeout(r, remain())),
-                            ]);
+                            await new Promise((resolve) => {
+                                const timer = setTimeout(resolve, remain());
+                                const finish = () => { clearTimeout(timer); resolve(); };
+                                Promise.resolve(window.__DEVICE__.whenIdle()).then(finish, finish);
+                            });
                         }
                         if (typeof window.__SIM__?.waitForIdle !== 'function') return false;
                         await window.__SIM__.waitForIdle({quietMs, timeoutMs: Math.max(100, remain())});
                         const nextFrame = () => new Promise((resolve) => {
+                            let done = false;
+                            const finish = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
+                            const timer = setTimeout(finish, 50);
                             if (typeof requestAnimationFrame === 'function') {
-                                requestAnimationFrame(() => resolve());
+                                requestAnimationFrame(finish);
                             }
-                            setTimeout(resolve, 50);
                         });
                         await nextFrame();
                         await nextFrame();
