@@ -12,6 +12,9 @@ import { colors, colorsDark } from './res/colors';
 import { colorStates, colorStatesDark } from './res/colors.states';
 import { dimens } from './res/dimens';
 import { anim } from './res/anim';
+import { strings } from './res/strings';
+import { stringsEn } from './res/strings.en';
+import { useAppStrings } from '../../os/useAppStrings';
 import { useBrowserStore } from './state';
 import type { Tab } from './state';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
@@ -89,14 +92,15 @@ const BrowserNavigationHandler: React.FC = () => {
 
 // --- Home Component ---
 const BrowserHome: React.FC<{ onNavigate: (url: string) => void; bindOpen: (url: string) => React.HTMLAttributes<HTMLElement> }> = ({ onNavigate, bindOpen }) => {
+    const s = useAppStrings(strings, stringsEn);
     const [input, setInput] = useState('');
 
     const recommendations = [
-        { name: '维基百科', url: 'https://zh.m.wikipedia.org', icon: faviconWikipedia, color: 'bg-white' },
+        { name: s.site_wikipedia, url: 'https://zh.m.wikipedia.org', icon: faviconWikipedia, color: 'bg-white' },
         { name: 'GitHub', url: 'https://github.com', icon: faviconGithub, color: 'bg-black' },
-        { name: '百度', url: 'https://www.baidu.com', icon: faviconBaidu, color: 'bg-blue-500' },
+        { name: s.site_baidu, url: 'https://www.baidu.com', icon: faviconBaidu, color: 'bg-blue-500' },
         { name: 'Bilibili', url: 'https://m.bilibili.com', icon: faviconBilibili, color: 'bg-pink-400' },
-        { name: '知乎', url: 'https://www.zhihu.com', icon: faviconZhihu, color: 'bg-blue-600' },
+        { name: s.site_zhihu, url: 'https://www.zhihu.com', icon: faviconZhihu, color: 'bg-blue-600' },
         { name: 'React', url: 'https://react.dev', icon: faviconReact, color: 'bg-sky-400' },
         { name: 'Google', url: 'https://www.google.com', icon: faviconGoogle, color: 'bg-white' },
         { name: 'Bing', url: 'https://www.bing.com', icon: faviconBing, color: 'bg-white' },
@@ -119,7 +123,7 @@ const BrowserHome: React.FC<{ onNavigate: (url: string) => void; bindOpen: (url:
                     <div className="w-20 h-20 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-[24px] flex items-center justify-center shadow-lg shadow-blue-200 mb-6">
                         <IcGlobe size={40} className="text-white" />
                     </div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-800">Browser</h1>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-800">{s.app_name}</h1>
                 </div>
 
                 <form onSubmit={handleSubmit} className="w-full max-w-md shrink-0 relative group mb-12">
@@ -130,7 +134,7 @@ const BrowserHome: React.FC<{ onNavigate: (url: string) => void; bindOpen: (url:
                         type="text"
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
-                        placeholder="搜索或输入网址"
+                        placeholder={s.search_or_enter_url}
                         className="w-full h-16 pl-14 pr-6 bg-slate-100/80 backdrop-blur-sm rounded-[24px] text-lg outline-none border-2 border-transparent focus:border-blue-500/20 focus:bg-white focus:shadow-xl transition-all"
                     />
                 </form>
@@ -138,7 +142,7 @@ const BrowserHome: React.FC<{ onNavigate: (url: string) => void; bindOpen: (url:
                 <div className="w-full max-w-md shrink-0 grid grid-cols-4 gap-y-8">
                     {recommendations.map((item) => (
                         <button
-                            key={item.name}
+                            key={item.url}
                             {...bindOpen(item.url)}
                             className="flex flex-col items-center gap-2 group active:scale-95 transition-transform"
                         >
@@ -168,7 +172,7 @@ const BrowserView: React.FC<{ url: string; external?: boolean }> = ({ url, exter
 
     return (
         <div className="h-full flex flex-col min-h-0 bg-app-surface overflow-hidden relative">
-            <div className="pt-8 bg-white/80 backdrop-blur-md border-b border-slate-100 shrink-0">
+            <div className="pt-10 bg-white/80 backdrop-blur-md border-b border-slate-100 shrink-0">
                 <div className="h-12 flex items-center px-4">
                     <div className="flex-1 bg-slate-100 px-3 py-1.5 rounded-lg flex items-center gap-2 overflow-hidden">
                         <IcShield size={12} className="text-green-500 shrink-0" />
@@ -219,10 +223,19 @@ const TabsOverlay: React.FC<{
     newTab: React.HTMLAttributes<HTMLElement>,
     closeOverlay: React.HTMLAttributes<HTMLElement>
 }> = ({ tabs, activeTabId, bindCloseTab, bindSelectTab, newTab, closeOverlay }) => {
+    const s = useAppStrings(strings, stringsEn);
+    const resolveTabTitle = (tab: Tab) => {
+        if (!tab.url || tab.title === strings.home_page) return s.home_page;
+        return tab.title || s.new_tab;
+    };
     return (
-        <div className="absolute inset-0 z-[1000] bg-slate-900/95 backdrop-blur-xl flex flex-col animate-in slide-in-from-bottom" style={{ animationDuration: 'var(--app-duration-medium)' }}>
+        <div
+            data-status-bar-foreground="light"
+            className="absolute inset-0 z-[1000] pt-10 bg-slate-900/95 backdrop-blur-xl flex flex-col animate-in slide-in-from-bottom"
+            style={{ animationDuration: 'var(--app-duration-medium)' }}
+        >
             <div className="h-16 flex items-center justify-between px-6 shrink-0">
-                <h2 className="text-white text-xl font-semibold">标签页</h2>
+                <h2 className="text-white text-xl font-semibold">{s.tabs}</h2>
                 <button {...closeOverlay} className="text-white/60 hover:text-white"><IcClose size={dimens.tabs_overlay_close_icon} /></button>
             </div>
 
@@ -236,7 +249,7 @@ const TabsOverlay: React.FC<{
                         <div className="flex-1 bg-white/5 rounded-lg flex items-center justify-center mb-2">
                             <IcGlobe size={32} className="text-white/20" />
                         </div>
-                        <div className="text-xs text-white font-medium truncate mb-1">{tab.title || '新标签页'}</div>
+                        <div className="text-xs text-white font-medium truncate mb-1">{resolveTabTitle(tab)}</div>
                         <div className="text-[10px] text-white/40 truncate">{tab.url}</div>
                         <button
                             {...bindCloseTab(tab.id)}
@@ -251,7 +264,7 @@ const TabsOverlay: React.FC<{
                     className="aspect-[3/4] rounded-2xl border-2 border-dashed border-white/20 flex flex-col items-center justify-center gap-2 text-white/40 active:bg-white/5 transition-colors"
                 >
                     <IcAdd size={32} />
-                    <span className="text-xs">新标签页</span>
+                    <span className="text-xs">{s.new_tab}</span>
                 </button>
             </div>
         </div>

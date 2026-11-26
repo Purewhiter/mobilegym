@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { MemoryRouter, Routes, Route, useNavigate, useLocation, UNSAFE_NavigationContext } from 'react-router-dom';
+import { MemoryRouter, Route, useNavigate, useLocation, UNSAFE_NavigationContext } from 'react-router-dom';
+import { ActivityRouteHost } from '../../os/components/ActivityRouteHost';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
 import { dimensToCssVars, themeToCssVars } from '../../os/utils/themeToCssVars';
 import { applySkinToThemeColors } from '../../os/SkinService';
@@ -67,9 +68,9 @@ export const Calculator2App: React.FC = () => {
     <div className="h-full w-full" style={cssVars as React.CSSProperties}>
       <MemoryRouter>
         <Calculator2NavigationHandler />
-        <Routes>
+        <ActivityRouteHost>
           <Route path="/" element={<CalculatorPage />} />
-        </Routes>
+        </ActivityRouteHost>
       </MemoryRouter>
     </div>
   );

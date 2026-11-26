@@ -1,6 +1,8 @@
 import React, { useRef } from 'react';
 import { SIMULATOR_CONFIG } from '../data';
 const { statusBarHeight, zIndexStatusBar } = SIMULATOR_CONFIG.framework;
+import { resolveStatusBarHeight } from '../chrome/profiles';
+import { useDeviceChromeProfile } from '../chrome/useDeviceChromeProfile';
 import { SystemShadeService } from '../SystemShadeService';
 import type { ShadePanelKind } from '../types';
 import { realNow } from '../TimeService';
@@ -12,10 +14,11 @@ import { realNow } from '../TimeService';
  * - right half: control center
  */
 export const TopEdgeShadeGestureCatcher: React.FC = () => {
+  const chromeProfile = useDeviceChromeProfile();
   const activeRef = useRef(false);
   const startRef = useRef<{ x: number; y: number; t: number; kind: ShadePanelKind; pid: number } | null>(null);
 
-  const HEIGHT = statusBarHeight + 8;
+  const height = resolveStatusBarHeight(chromeProfile, statusBarHeight);
   const OPEN_THRESHOLD = 44; // px
   const MIN_DURATION_MS = 10;
 
@@ -68,9 +71,10 @@ export const TopEdgeShadeGestureCatcher: React.FC = () => {
   return (
     <div
       data-no-clipboard="true"
+      data-top-edge-shade-catcher="true"
       className="fixed top-0 left-0 w-full touch-none"
       style={{
-        height: `${HEIGHT}px`,
+        height: `${height}px`,
         zIndex: zIndexStatusBar + 5,
         // Important: the shade itself provides visuals; this catcher is only for gesture capture.
         backgroundColor: 'transparent',

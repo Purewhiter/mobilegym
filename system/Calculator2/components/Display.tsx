@@ -2,6 +2,21 @@ import React, { useEffect, useRef } from 'react';
 import { useCalculator2Store } from '../state';
 import { colors } from '../res/colors';
 import { dimens } from '../res/dimens';
+import { strings } from '../res/strings';
+import { stringsEn } from '../res/strings.en';
+import { useAppStrings } from '../../../os/useAppStrings';
+import type { CalcErrorKey } from '../utils/evaluator';
+
+const ERROR_KEYS: readonly CalcErrorKey[] = ['error_syntax', 'error_nan', 'error_divide_by_zero'];
+
+function localizeErrorText(text: string, s: typeof strings): string {
+  for (const key of ERROR_KEYS) {
+    if (text === strings[key] || text === stringsEn[key]) {
+      return s[key];
+    }
+  }
+  return text;
+}
 
 /**
  * 显示区 — 公式 + 结果预览
@@ -12,11 +27,13 @@ import { dimens } from '../res/dimens';
  * - 结果：右对齐，固定 36px
  */
 export const Display: React.FC = () => {
-  const state = useCalculator2Store(s => s.state);
-  const formula = useCalculator2Store(s => s.formula);
-  const result = useCalculator2Store(s => s.result);
+  const s = useAppStrings(strings, stringsEn);
+  const state = useCalculator2Store(st => st.state);
+  const formula = useCalculator2Store(st => st.formula);
+  const result = useCalculator2Store(st => st.result);
   const formulaRef = useRef<HTMLDivElement>(null);
   const isError = state === 'ERROR';
+  const displayedResult = isError && result ? localizeErrorText(result, s) : result;
 
   // 自适应公式文字大小
   useEffect(() => {
@@ -104,7 +121,7 @@ export const Display: React.FC = () => {
             whiteSpace: 'nowrap',
           }}
         >
-          {result || '\u00A0'}
+          {displayedResult || '\u00A0'}
         </div>
       </div>
     </div>

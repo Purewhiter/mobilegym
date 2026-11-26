@@ -347,7 +347,7 @@ class AnalyzeReadingHabit(BaseTask):
     """
     templates = [
         "最近一周在微信读书上哪天读的时间最长",
-        "看看微信读书这一周的阅读记录里哪天读得最久",
+        "看看微信读书最近7天的阅读记录里哪天读得最久",
     ]
     apps = ["wechat_reading"]
     scope = "S1"

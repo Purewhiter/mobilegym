@@ -4,6 +4,8 @@ import { useCalculator2Store } from '../state';
 import { useCalculator2Gestures } from '../hooks/useCalculator2Gestures';
 import { colors } from '../res/colors';
 import { strings } from '../res/strings';
+import { stringsEn } from '../res/strings.en';
+import { useAppStrings } from '../../../os/useAppStrings';
 
 /**
  * 数字键盘 — 3列4行 grid
@@ -19,9 +21,10 @@ interface NumericPadProps {
 }
 
 export const NumericPad: React.FC<NumericPadProps> = ({ style }) => {
-  const inputDigit = useCalculator2Store(s => s.inputDigit);
-  const inputDecimal = useCalculator2Store(s => s.inputDecimal);
-  const onEvaluate = useCalculator2Store(s => s.onEvaluate);
+  const s = useAppStrings(strings, stringsEn);
+  const inputDigit = useCalculator2Store(st => st.inputDigit);
+  const inputDecimal = useCalculator2Store(st => st.inputDecimal);
+  const onEvaluate = useCalculator2Store(st => st.onEvaluate);
   const { bindAction } = useCalculator2Gestures();
 
   const digits = [
@@ -57,7 +60,7 @@ export const NumericPad: React.FC<NumericPadProps> = ({ style }) => {
       ))}
       {/* 底行: . 0 = */}
       <CalcButton
-        label={strings.decimal}
+        label={s.decimal}
         fontSize="var(--app-numeric-button-text)"
         textColor="var(--app-on-surface)"
         rippleColor={colors.ripple}
@@ -73,7 +76,7 @@ export const NumericPad: React.FC<NumericPadProps> = ({ style }) => {
         {...bindAction('digit.0')}
       />
       <CalcButton
-        label={strings.equals}
+        label={s.equals}
         fontSize="var(--app-equals-button-text)"
         textColor="var(--app-on-surface)"
         rippleColor={colors.ripple}

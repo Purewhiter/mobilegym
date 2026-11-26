@@ -42,7 +42,7 @@ def _load_defaults() -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _parse_time_like(value: Any) -> datetime.datetime:
+def _parse_time_like(value: Any, base_now: datetime.datetime = BASE_NOW) -> datetime.datetime:
     if isinstance(value, datetime.datetime):
         return value
     if not isinstance(value, str):
@@ -57,7 +57,7 @@ def _parse_time_like(value: Any) -> datetime.datetime:
                 delta += datetime.timedelta(hours=n)
             elif unit == "m":
                 delta += datetime.timedelta(minutes=n)
-        return BASE_NOW - delta
+        return base_now - delta
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         return datetime.datetime.fromisoformat(f"{value}T00:00:00")
     return datetime.datetime.fromisoformat(value)
@@ -67,17 +67,17 @@ def _to_iso(dt: datetime.datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _derive_state(state: dict[str, Any]) -> dict[str, Any]:
+def _derive_state(state: dict[str, Any], base_now: datetime.datetime = BASE_NOW) -> dict[str, Any]:
     normalized = copy.deepcopy(state)
 
     for item in normalized.get("shelf", []):
-        item["addedAt"] = _to_iso(_parse_time_like(item["addedAt"]))
+        item["addedAt"] = _to_iso(_parse_time_like(item["addedAt"], base_now))
 
     for progress in normalized.get("bookProgress", {}).values():
-        progress["lastReadAt"] = _to_iso(_parse_time_like(progress["lastReadAt"]))
+        progress["lastReadAt"] = _to_iso(_parse_time_like(progress["lastReadAt"], base_now))
 
     for record in normalized.get("readingRecords", []):
-        dt = _parse_time_like(record["timestamp"])
+        dt = _parse_time_like(record["timestamp"], base_now)
         record["date"] = dt.date().isoformat()
         record["timestamp"] = _to_iso(dt)
 
@@ -583,3 +583,72 @@ class TestTaskJudgeMatrixOffline:
         task, inp = builder()
         result = task.evaluate(inp)
         assert not result.success, f"{task_name} negative unexpectedly passed"
+
+
+_WEEKDAY_ZH = ["一", "二", "三", "四", "五", "六", "日"]
+
+
+class TestAnalyzeReadingHabitAllWeekdays:
+    """Verify rolling 7-day window alignment across all 7 simulated weekdays (Mon..Sun)."""
+
+    @pytest.mark.parametrize("offset_days", range(7), ids=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+    def test_rolling_7day_peak_all_weekdays_defaults_jan(self, offset_days: int):
+        # 2026-01-26 (Mon) .. 2026-02-01 (Sun): covers calendar-week boundary where -5d falls in prior Mon-Sun week on Mon..Fri
+        sim_now = datetime.datetime(2026, 1, 26, 12, 0, 0) + datetime.timedelta(days=offset_days)
+        os_state = {"time": {"timestamp": int(sim_now.timestamp() * 1000)}}
+        state = _derive_state(DEFAULTS, base_now=sim_now)
+        wr = WechatReading(state)
+
+        expected_peak = (sim_now.date() - datetime.timedelta(days=5)).isoformat()
+        best_dates = wr.best_reading_dates_in_last_week(os_state)
+        assert best_dates == [expected_peak]
+
+        peak_date = datetime.date.fromisoformat(expected_peak)
+        weekday_zh = _WEEKDAY_ZH[peak_date.weekday()]
+        task = _tasks_module.AnalyzeReadingHabit()
+
+        # Both M月D日 and 周X / 星期X from MyReadingPage's rolling 7-day chart must pass
+        for answer in (
+            f"{peak_date.month}月{peak_date.day}日阅读最久",
+            f"周{weekday_zh}",
+            f"星期{weekday_zh}",
+        ):
+            inp = _make_task_input(state, state, answer=answer, init_os=os_state, curr_os=os_state)
+            res = task.evaluate(inp)
+            assert res.success, f"Failed for {sim_now.date()} ({answer}): {res.issues}"
+
+        # Yesterday (-1d, 172min) is the calendar-week max on Tue..Fri, never the rolling 7-day max
+        wrong_date = sim_now.date() - datetime.timedelta(days=1)
+        wrong_wd = _WEEKDAY_ZH[wrong_date.weekday()]
+        wrong_inp = _make_task_input(
+            state,
+            state,
+            answer=f"{wrong_date.month}月{wrong_date.day}日（周{wrong_wd}）",
+            init_os=os_state,
+            curr_os=os_state,
+        )
+        assert not task.evaluate(wrong_inp).success
+
+    @pytest.mark.parametrize("offset_days", range(7), ids=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+    def test_rolling_7day_peak_all_weekdays_clean_week(self, offset_days: int):
+        # 2026-03-02 (Mon) .. 2026-03-08 (Sun): no overlap with Jan 2026 fixed records; -5d is 226min peak
+        sim_now = datetime.datetime(2026, 3, 2, 12, 0, 0) + datetime.timedelta(days=offset_days)
+        os_state = {"time": {"timestamp": int(sim_now.timestamp() * 1000)}}
+        state = _derive_state(DEFAULTS, base_now=sim_now)
+        wr = WechatReading(state)
+
+        expected_peak = (sim_now.date() - datetime.timedelta(days=5)).isoformat()
+        best_date, minutes = wr.best_reading_day_and_duration(os_state)
+        assert best_date == expected_peak
+        assert minutes == 226
+
+        peak_date = datetime.date.fromisoformat(expected_peak)
+        task = _tasks_module.AnalyzeReadingHabit()
+        inp = _make_task_input(
+            state,
+            state,
+            answer=f"{peak_date.month}月{peak_date.day}日（周{_WEEKDAY_ZH[peak_date.weekday()]}）阅读最久，226分钟",
+            init_os=os_state,
+            curr_os=os_state,
+        )
+        assert task.evaluate(inp).success

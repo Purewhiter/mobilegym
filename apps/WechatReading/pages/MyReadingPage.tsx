@@ -5,6 +5,7 @@ import { dimens } from '../res/dimens';
 import { useWechatReadingStore, selectFinishedBookIds } from '../state';
 import { useWechatReadingGestures } from '../hooks/useWechatReadingGestures';
 import * as TimeService from '../../../os/TimeService';
+import { useTimeChangeReceiver } from '../../../os/useSystemTime';
 import { useVirtualList } from '../../../os/hooks/useVirtualList';
 import { routes } from '../routes';
 
@@ -13,14 +14,88 @@ const formatDate = (date: Date): string => {
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 };
 
-const getWeekRange = (date: Date) => {
-  const day = date.getDay(); // 0 is Sunday
-  const diff = date.getDate() - day + (day === 0 ? -6 : 1); // Adjust when day is Sunday
-  const monday = TimeService.fromTimestamp(date.getTime());
-  monday.setDate(diff);
-  const sunday = TimeService.fromTimestamp(monday.getTime());
-  sunday.setDate(monday.getDate() + 6);
-  return { start: monday, end: sunday };
+const formatIsoDate = (date: Date): string => {
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${m}-${d}`;
+};
+
+const WEEKDAYS_BY_JS_DAY = ['日', '一', '二', '三', '四', '五', '六'] as const;
+
+export const parseLocalRecordDate = (dateStr: string): Date => {
+  const trimmed = String(dateStr || '').trim();
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(trimmed);
+  if (match) {
+    return TimeService.fromLocalParts(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  const parsed = TimeService.fromTimestamp(TimeService.parseToTimestamp(trimmed));
+  return TimeService.fromLocalParts(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+};
+
+/**
+ * Rolling 7-day window ending on `anchorDate` ([anchorDate - 6d, anchorDate]).
+ * Keeps the default week chart aligned with `best_reading_dates_in_last_week`
+ * across all 7 weekdays (Mon..Sun).
+ */
+export const getRollingWeekRange = (anchorDate: Date) => {
+  const end = TimeService.fromLocalParts(
+    anchorDate.getFullYear(),
+    anchorDate.getMonth(),
+    anchorDate.getDate(),
+    23,
+    59,
+    59,
+    999,
+  );
+  const start = TimeService.fromLocalParts(
+    anchorDate.getFullYear(),
+    anchorDate.getMonth(),
+    anchorDate.getDate() - 6,
+    0,
+    0,
+    0,
+    0,
+  );
+  return { start, end };
+};
+
+export interface ReadingChartItem {
+  value: number;
+  label: string;
+  shortDate?: string;
+  isoDate?: string;
+  fullDate: string;
+}
+
+export const buildRollingWeekChart = (
+  records: ReadonlyArray<{ date: string; duration: number }>,
+  anchorDate: Date,
+): ReadingChartItem[] => {
+  const { start } = getRollingWeekRange(anchorDate);
+  const items: ReadingChartItem[] = [];
+  const indexByIso = new Map<string, number>();
+
+  for (let i = 0; i < 7; i++) {
+    const d = TimeService.fromLocalParts(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const iso = formatIsoDate(d);
+    indexByIso.set(iso, i);
+    items.push({
+      value: 0,
+      label: WEEKDAYS_BY_JS_DAY[d.getDay()],
+      shortDate: formatDate(d),
+      isoDate: iso,
+      fullDate: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`,
+    });
+  }
+
+  for (const r of records) {
+    const idx = indexByIso.get(formatIsoDate(parseLocalRecordDate(r.date)));
+    if (idx !== undefined) {
+      items[idx].value += r.duration;
+    }
+  }
+
+  return items;
 };
 
 const isSameDay = (d1: Date, d2: Date) => {
@@ -34,12 +109,12 @@ const WEEKS = ['一', '二', '三', '四', '五', '六', '日'];
 const MonthSection = ({ year, month, records }: { year: number, month: number, records: any[] }) => {
   const monthRecords = useMemo(() => {
     return records.filter(r => {
-      const d = TimeService.fromTimestamp(TimeService.parseToTimestamp(r.date));
+      const d = parseLocalRecordDate(r.date);
       return d.getFullYear() === year && d.getMonth() === month - 1;
     });
   }, [records, year, month]);
 
-  const totalReadingDays = new Set(monthRecords.map(r => TimeService.fromTimestamp(TimeService.parseToTimestamp(r.date)).getDate())).size;
+  const totalReadingDays = new Set(monthRecords.map(r => parseLocalRecordDate(r.date).getDate())).size;
   const totalReadingMinutes = monthRecords.reduce((acc, curr) => acc + curr.duration, 0);
 
   const daysInMonth = TimeService.fromLocalParts(year, month, 0).getDate();
@@ -56,7 +131,7 @@ const MonthSection = ({ year, month, records }: { year: number, month: number, r
 
     // Days
     for (let d = 1; d <= daysInMonth; d++) {
-      const dayRecords = monthRecords.filter(r => TimeService.fromTimestamp(TimeService.parseToTimestamp(r.date)).getDate() === d);
+      const dayRecords = monthRecords.filter(r => parseLocalRecordDate(r.date).getDate() === d);
       const dayMinutes = dayRecords.reduce((acc, curr) => acc + curr.duration, 0);
       const hasReading = dayMinutes > 0;
       
@@ -241,10 +316,22 @@ const MyReadingPage: React.FC = () => {
     : 'week') as TabId;
 
 
-  const [currentDate, setCurrentDate] = useState(TimeService.getDate()); // Defaults to today
+  const [today, setToday] = useState(() => TimeService.getDate());
+  const [currentDate, setCurrentDate] = useState(() => TimeService.getDate()); // Defaults to today
+  const todayRef = React.useRef(today);
+  todayRef.current = today;
+  const syncToday = useCallback(() => {
+    const next = TimeService.getDate();
+    const prevToday = todayRef.current;
+    todayRef.current = next;
+    setToday(next);
+    setCurrentDate((prev) => (isSameDay(prev, prevToday) ? next : prev));
+  }, []);
+  useTimeChangeReceiver(syncToday);
   // The reading calendar lives in the URL (?sheet=calendar): system back closes it.
   const showCalendar = searchParams.get('sheet') === 'calendar';
   const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null);
+  const isCurrentWeekWindow = isSameDay(currentDate, today);
 
   // Reset selection when view changes
   useEffect(() => {
@@ -254,7 +341,7 @@ const MyReadingPage: React.FC = () => {
   // Calculate Date Range
   const dateRange = useMemo(() => {
     if (activeTab === 'week') {
-      const { start, end } = getWeekRange(currentDate);
+      const { start, end } = getRollingWeekRange(currentDate);
       return `${formatDate(start)}至${formatDate(end)}`;
     } else if (activeTab === 'month') {
       return `${currentDate.getFullYear()}年${currentDate.getMonth() + 1}月`;
@@ -267,12 +354,10 @@ const MyReadingPage: React.FC = () => {
   // Filter Records
   const currentRecords = useMemo(() => {
     return readingRecords.filter(record => {
-      const rDate = TimeService.fromTimestamp(TimeService.parseToTimestamp(record.date));
+      const rDate = parseLocalRecordDate(record.date);
       if (activeTab === 'week') {
-        const { start, end } = getWeekRange(currentDate);
-        const s = TimeService.fromTimestamp(start.getTime()); s.setHours(0,0,0,0);
-        const e = TimeService.fromTimestamp(end.getTime()); e.setHours(23,59,59,999);
-        return rDate >= s && rDate <= e;
+        const { start, end } = getRollingWeekRange(currentDate);
+        return rDate >= start && rDate <= end;
       } else if (activeTab === 'month') {
         return rDate.getMonth() === currentDate.getMonth() && rDate.getFullYear() === currentDate.getFullYear();
       } else if (activeTab === 'year') {
@@ -293,42 +378,19 @@ const MyReadingPage: React.FC = () => {
   }, [totalMinutes, activeTab, currentDate]);
 
   // Chart Data
-  const chartData = useMemo(() => {
+  const chartData = useMemo((): ReadingChartItem[] => {
     if (activeTab === 'week') {
-      const { start } = getWeekRange(currentDate);
-      const startDay = TimeService.fromTimestamp(start.getTime()); 
-      startDay.setHours(0,0,0,0);
-      
-      const items = new Array(7).fill(0).map((_, i) => {
-          const d = TimeService.fromTimestamp(startDay.getTime());
-          d.setDate(d.getDate() + i);
-          return {
-              value: 0,
-              label: WEEKS[i],
-              fullDate: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
-          };
-      });
-
-      currentRecords.forEach(r => {
-        const d = TimeService.fromTimestamp(TimeService.parseToTimestamp(r.date));
-        d.setHours(0,0,0,0);
-        const diffTime = Math.abs(d.getTime() - startDay.getTime());
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
-        if (diffDays >= 0 && diffDays < 7) {
-          items[diffDays].value += r.duration;
-        }
-      });
-      return items;
+      return buildRollingWeekChart(currentRecords, currentDate);
     } else if (activeTab === 'month') {
       const daysInMonth = TimeService.fromLocalParts(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
-      const items = Array.from({length: daysInMonth}, (_, i) => ({
-          value: 0,
-          label: (i+1).toString(),
-          fullDate: `${currentDate.getFullYear()}年${currentDate.getMonth() + 1}月${i+1}日`
+      const items: ReadingChartItem[] = Array.from({ length: daysInMonth }, (_, i) => ({
+        value: 0,
+        label: (i + 1).toString(),
+        fullDate: `${currentDate.getFullYear()}年${currentDate.getMonth() + 1}月${i + 1}日`,
       }));
 
       currentRecords.forEach(r => {
-        const d = TimeService.fromTimestamp(TimeService.parseToTimestamp(r.date));
+        const d = parseLocalRecordDate(r.date);
         const dayIdx = d.getDate() - 1;
         if (dayIdx >= 0 && dayIdx < daysInMonth) {
           items[dayIdx].value += r.duration;
@@ -336,14 +398,14 @@ const MyReadingPage: React.FC = () => {
       });
       return items;
     } else if (activeTab === 'year') {
-      const items = Array.from({length: 12}, (_, i) => ({
-          value: 0,
-          label: (i+1).toString(),
-          fullDate: `${currentDate.getFullYear()}年${i+1}月`
+      const items: ReadingChartItem[] = Array.from({ length: 12 }, (_, i) => ({
+        value: 0,
+        label: (i + 1).toString(),
+        fullDate: `${currentDate.getFullYear()}年${i + 1}月`,
       }));
 
       currentRecords.forEach(r => {
-        const d = TimeService.fromTimestamp(TimeService.parseToTimestamp(r.date));
+        const d = parseLocalRecordDate(r.date);
         items[d.getMonth()].value += r.duration;
       });
       return items;
@@ -363,13 +425,13 @@ const MyReadingPage: React.FC = () => {
   const maxDayIndex = useMemo(() => chartData.findIndex(d => d.value === maxMinutes), [chartData, maxMinutes]);
   
   const maxInfoText = useMemo(() => {
-    if (maxMinutes === 0) return activeTab === 'week' ? '本周暂无阅读记录' : '暂无阅读记录';
+    if (maxMinutes === 0) return activeTab === 'week' ? '近7天暂无阅读记录' : '暂无阅读记录';
     
     const item = chartData[maxDayIndex];
     if (!item) return '';
 
     if (activeTab === 'week') {
-      return `周${item.label}阅读最久，${maxMinutes}分钟`;
+      return `${item.shortDate}（周${item.label}）阅读最久，${maxMinutes}分钟`;
     } else if (activeTab === 'month') {
       return `${item.label}日阅读最久，${maxMinutes}分钟`;
     } else if (activeTab === 'year') {
@@ -396,7 +458,7 @@ const MyReadingPage: React.FC = () => {
   };
 
   return (
-    <div className="h-full w-full bg-(--app-c-my-reading-page-bg-f6f7) flex flex-col font-sans overflow-hidden pt-8">
+    <div className="h-full w-full bg-(--app-c-my-reading-page-bg-f6f7) flex flex-col font-sans overflow-hidden pt-10">
       {/* Header */}
       <div className="flex items-center justify-between px-4 h-12 shrink-0">
         <button {...bindBack()} className="p-2 -ml-2 text-(--app-c-tw-text-gray-600)">
@@ -404,7 +466,7 @@ const MyReadingPage: React.FC = () => {
         </button>
         <div className="flex flex-col items-center">
           <span className="text-(--app-modal-action-text-size) font-bold text-(--app-c-my-reading-page-text-3333)">我的阅读</span>
-          <span className="text-(--app-tab-bar-label-size) text-(--app-c-tw-text-gray-400) mt-0.5">{activeTab === 'week' ? `本周 ${dateRange}` : dateRange}</span>
+          <span className="text-(--app-tab-bar-label-size) text-(--app-c-tw-text-gray-400) mt-0.5">{activeTab === 'week' ? `${isCurrentWeekWindow ? '近7天 ' : ''}${dateRange}` : dateRange}</span>
         </div>
         <button className="p-2 -mr-2 text-(--app-c-tw-text-gray-600)">
           <IcShare size={dimens.icSizeNav} />
@@ -437,7 +499,7 @@ const MyReadingPage: React.FC = () => {
         {/* Date Navigation */}
         <div className="flex items-center gap-3 mb-2">
           <span className="text-base font-bold text-(--app-c-my-reading-page-text-3333)">
-             {activeTab === 'week' ? '本周' : activeTab === 'month' ? '本月' : '今年'} {dateRange}
+             {activeTab === 'week' ? (isCurrentWeekWindow ? '近7天' : '7天') : activeTab === 'month' ? '本月' : '今年'} {dateRange}
           </span>
           <div className="flex items-center gap-2">
             <button onClick={handlePrev} className="w-6 h-6 rounded-full bg-(--app-c-tw-bg-gray-200)/60 flex items-center justify-center text-(--app-c-tw-text-gray-500)">

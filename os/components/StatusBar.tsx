@@ -6,6 +6,7 @@ import { SIMULATOR_CONFIG } from '../data';
 import { getAppManifest } from '../data/appRegistry';
 import { THEME_CONFIG } from '../data/themeConfig';
 import { DeviceStatusBar } from '../chrome/DeviceStatusBar';
+import { resolveStatusBarHeight } from '../chrome/profiles';
 import { useDeviceChromeProfile } from '../chrome/useDeviceChromeProfile';
 
 import { Wifi, Bluetooth, Signal, BatteryMedium, Plane } from 'lucide-react';
@@ -158,6 +159,7 @@ export const StatusBar = () => {
   const iconTintFilter = isLight ? 'brightness(0) invert(1)' : 'brightness(0)';
 
   if (shadeOpen || isHidden) return null;
+  const activeStatusBarHeight = resolveStatusBarHeight(chromeProfile, statusBarHeight);
   const statusBarTheme = themeService.getActiveComponentThemeId('statusbar');
   if (chromeProfile && (!statusBarTheme || statusBarTheme === THEME_CONFIG.defaultComponents.statusbar)) {
     return <DeviceStatusBar profile={chromeProfile} time={time} light={isLight} quickSettings={qs} state={dyn} zIndex={zIndexStatusBar} />;
@@ -263,7 +265,7 @@ export const StatusBar = () => {
     <div
       className={`absolute top-0 w-full flex justify-between items-center px-6 ${textColor} text-[13px] font-medium pointer-events-none transition-colors`}
       style={{
-        height: `${statusBarHeight}px`,
+        height: `${activeStatusBarHeight}px`,
         zIndex: zIndexStatusBar,
         transitionDuration: `${transitionDuration}ms`
       }}

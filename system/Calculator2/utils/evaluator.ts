@@ -9,16 +9,22 @@
 import { normalize } from './tokenizer';
 import { EVAL_CONFIG } from '../constants';
 import { strings } from '../res/strings';
+import { stringsEn } from '../res/strings.en';
+import { getLocale, type Locale } from '../../../os/locale';
+import { resolveAppStrings } from '../../../os/useAppStrings';
+
+export type CalcErrorKey = 'error_syntax' | 'error_nan' | 'error_divide_by_zero';
 
 export type EvalResult =
   | { kind: 'success'; value: string }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; errorKey: CalcErrorKey }
   | { kind: 'empty' };
 
 /**
  * 求值入口
  */
-export function evaluate(formula: string): EvalResult {
+export function evaluate(formula: string, locale?: Locale): EvalResult {
+  const s = resolveAppStrings(strings, stringsEn, locale ?? getLocale());
   const expr = normalize(formula).trim();
   if (!expr) return { kind: 'empty' };
 
@@ -26,14 +32,15 @@ export function evaluate(formula: string): EvalResult {
     const parser = new Parser(expr);
     const result = parser.parseExpression();
     if (parser.pos < parser.input.length) {
-      return { kind: 'error', message: strings.error_syntax };
+      return { kind: 'error', message: s.error_syntax, errorKey: 'error_syntax' };
     }
     if (!isFinite(result)) {
-      return { kind: 'error', message: result !== result ? strings.error_nan : strings.error_divide_by_zero };
+      const errorKey: CalcErrorKey = result !== result ? 'error_nan' : 'error_divide_by_zero';
+      return { kind: 'error', message: s[errorKey], errorKey };
     }
     return { kind: 'success', value: formatResult(result) };
   } catch {
-    return { kind: 'error', message: strings.error_syntax };
+    return { kind: 'error', message: s.error_syntax, errorKey: 'error_syntax' };
   }
 }
 

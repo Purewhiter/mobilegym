@@ -4,6 +4,8 @@ import { useCalculator2Store } from '../state';
 import { useCalculator2Gestures } from '../hooks/useCalculator2Gestures';
 import { colors } from '../res/colors';
 import { strings } from '../res/strings';
+import { stringsEn } from '../res/strings.en';
+import { useAppStrings } from '../../../os/useAppStrings';
 
 /**
  * 科学计算面板 — 3列4行 grid
@@ -19,28 +21,29 @@ interface AdvancedPadProps {
 }
 
 export const AdvancedPad: React.FC<AdvancedPadProps> = ({ className = '' }) => {
-  const inputFunction = useCalculator2Store(s => s.inputFunction);
-  const inputConstant = useCalculator2Store(s => s.inputConstant);
-  const inputOperator = useCalculator2Store(s => s.inputOperator);
-  const inputParen = useCalculator2Store(s => s.inputParen);
+  const s = useAppStrings(strings, stringsEn);
+  const inputFunction = useCalculator2Store(st => st.inputFunction);
+  const inputConstant = useCalculator2Store(st => st.inputConstant);
+  const inputOperator = useCalculator2Store(st => st.inputOperator);
+  const inputParen = useCalculator2Store(st => st.inputParen);
   const { bindAction } = useCalculator2Gestures();
 
   const buttons = [
-    { label: strings.fun_sin, action: () => inputFunction('sin'), actionId: 'fun.sin' },
-    { label: strings.fun_cos, action: () => inputFunction('cos'), actionId: 'fun.cos' },
-    { label: strings.fun_tan, action: () => inputFunction('tan'), actionId: 'fun.tan' },
+    { label: s.fun_sin, action: () => inputFunction('sin'), actionId: 'fun.sin' },
+    { label: s.fun_cos, action: () => inputFunction('cos'), actionId: 'fun.cos' },
+    { label: s.fun_tan, action: () => inputFunction('tan'), actionId: 'fun.tan' },
 
-    { label: strings.fun_ln, action: () => inputFunction('ln'), actionId: 'fun.ln' },
-    { label: strings.fun_log, action: () => inputFunction('log'), actionId: 'fun.log' },
-    { label: strings.op_fact, action: () => inputOperator('!'), actionId: 'op.fact' },
+    { label: s.fun_ln, action: () => inputFunction('ln'), actionId: 'fun.ln' },
+    { label: s.fun_log, action: () => inputFunction('log'), actionId: 'fun.log' },
+    { label: s.op_fact, action: () => inputOperator('!'), actionId: 'op.fact' },
 
-    { label: strings.const_pi, action: () => inputConstant(strings.const_pi), actionId: 'const.pi' },
-    { label: strings.const_e, action: () => inputConstant(strings.const_e), actionId: 'const.e' },
-    { label: strings.op_pow, action: () => inputOperator('^'), actionId: 'op.pow' },
+    { label: s.const_pi, action: () => inputConstant(s.const_pi), actionId: 'const.pi' },
+    { label: s.const_e, action: () => inputConstant(s.const_e), actionId: 'const.e' },
+    { label: s.op_pow, action: () => inputOperator('^'), actionId: 'op.pow' },
 
-    { label: strings.paren_left, action: () => inputParen('('), actionId: 'paren.left' },
-    { label: strings.paren_right, action: () => inputParen(')'), actionId: 'paren.right' },
-    { label: strings.op_sqrt, action: () => inputFunction('sqrt'), actionId: 'op.sqrt' },
+    { label: s.paren_left, action: () => inputParen('('), actionId: 'paren.left' },
+    { label: s.paren_right, action: () => inputParen(')'), actionId: 'paren.right' },
+    { label: s.op_sqrt, action: () => inputFunction('sqrt'), actionId: 'op.sqrt' },
   ];
 
   return (

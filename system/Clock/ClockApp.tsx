@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { MemoryRouter, Navigate, Route, Routes, UNSAFE_NavigationContext, useLocation } from 'react-router-dom';
+import { MemoryRouter, Navigate, Route, UNSAFE_NavigationContext, useLocation } from 'react-router-dom';
+import { ActivityRouteHost } from '../../os/components/ActivityRouteHost';
 import { applySkinToThemeColors } from '../../os/SkinService';
 import { getDate, now as timeNow } from '../../os/TimeService';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
@@ -196,45 +197,47 @@ const ClockShell: React.FC = () => {
 
   return (
     <div className="h-full w-full relative">
-      <Routes>
+      <ActivityRouteHost persistent={['/alarm', '/world', '/stopwatch', '/timer']}>
         <Route path="/" element={<Navigate to="/alarm" replace />} />
-        <Route path="/*" element={null} />
-      </Routes>
-      <div className="absolute inset-0" style={{ display: activeTab === 'alarm' ? undefined : 'none' }}>
-        <AlarmPage
-          alarms={alarms}
-          selectionMode={selectionMode}
-          selectedIds={selectedIdSet}
-          onToggle={handleToggleAlarm}
-          addBind={bindNav(routes.alarm, { search: { sheet: 'editor' }, beforeTrigger: prepareAddAlarm })}
-          editBind={(alarm) => alarm.repeat === 'shift'
-            ? bindNav(routes.alarm, { search: { sheet: 'editor' }, beforeTrigger: () => {
-              setEditingAlarm(alarm);
-              setAlarmEditorIsEditMode(true);
-            } })
-            : bindNav(routes.alarm, { search: { sheet: 'edit', alarmId: alarm.id } })}
-          onSelectToggle={handleSelectionToggle}
-          onSelectionStart={handleSelectionStart}
-          onToggleSelectAll={handleToggleSelectAll}
+        <Route
+          path="/alarm"
+          element={
+            <AlarmPage
+              alarms={alarms}
+              selectionMode={selectionMode}
+              selectedIds={selectedIdSet}
+              onToggle={handleToggleAlarm}
+              addBind={bindNav(routes.alarm, { search: { sheet: 'editor' }, beforeTrigger: prepareAddAlarm })}
+              editBind={(alarm) => alarm.repeat === 'shift'
+                ? bindNav(routes.alarm, { search: { sheet: 'editor' }, beforeTrigger: () => {
+                  setEditingAlarm(alarm);
+                  setAlarmEditorIsEditMode(true);
+                } })
+                : bindNav(routes.alarm, { search: { sheet: 'edit', alarmId: alarm.id } })}
+              onSelectToggle={handleSelectionToggle}
+              onSelectionStart={handleSelectionStart}
+              onToggleSelectAll={handleToggleSelectAll}
+            />
+          }
         />
-      </div>
-      <div className="absolute inset-0" style={{ display: activeTab === 'world' ? undefined : 'none' }}>
-        <WorldClockPage
-          selectedCities={selectedCities}
-          addBind={bindNav(routes.world, { search: { sheet: 'city' } })}
-          selectionMode={worldClockSelectionMode}
-          selectedIds={worldClockSelectedIdSet}
-          onSelectToggle={handleWorldClockSelectionToggle}
-          onSelectionStart={handleWorldClockSelectionStart}
-          onToggleSelectAll={handleWorldClockToggleSelectAll}
+        <Route
+          path="/world"
+          element={
+            <WorldClockPage
+              selectedCities={selectedCities}
+              addBind={bindNav(routes.world, { search: { sheet: 'city' } })}
+              selectionMode={worldClockSelectionMode}
+              selectedIds={worldClockSelectedIdSet}
+              onSelectToggle={handleWorldClockSelectionToggle}
+              onSelectionStart={handleWorldClockSelectionStart}
+              onToggleSelectAll={handleWorldClockToggleSelectAll}
+            />
+          }
         />
-      </div>
-      <div className="absolute inset-0" style={{ display: activeTab === 'stopwatch' ? undefined : 'none' }}>
-        <StopwatchPage />
-      </div>
-      <div className="absolute inset-0" style={{ display: activeTab === 'timer' ? undefined : 'none' }}>
-        <TimerPage />
-      </div>
+        <Route path="/stopwatch" element={<StopwatchPage />} />
+        <Route path="/timer" element={<TimerPage />} />
+        <Route path="*" element={<Navigate to="/alarm" replace />} />
+      </ActivityRouteHost>
       {activeTab === 'alarm' && selectionMode ? (
         <div className="absolute bottom-0 left-0 right-0 bg-app-surface border-t border-gray-100 pb-6 pt-2 z-30 flex items-center justify-center">
           <button

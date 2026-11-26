@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { useAnswerSheetStore } from '../state';
 import type { Field } from '../types';
-import { strings as S } from '../res/strings';
+import { strings } from '../res/strings';
+import { stringsEn } from '../res/strings.en';
+import { useAppStrings } from '../../../os/useAppStrings';
 
 /** 输入框聚焦时自动滚动到可见区域（等待键盘动画完成） */
 const scrollIntoViewOnFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -39,19 +41,22 @@ const InputField: React.FC<{
   index: number;
   value: string | undefined;
   onChange: (fieldIndex: number, value: string) => void;
-}> = ({ field, index, value, onChange }) => (
-  <input
-    type="text"
-    inputMode={field.type === 'number' ? 'decimal' : 'text'}
-    value={value ?? ''}
-    onChange={(e) => onChange(index, e.target.value)}
-    onFocus={scrollIntoViewOnFocus}
-    placeholder={field.hint || (field.type === 'number' ? S.placeholder_number : S.placeholder_text)}
-    className="w-full py-3 px-4 rounded-xl border border-slate-200 bg-white
+}> = ({ field, index, value, onChange }) => {
+  const S = useAppStrings(strings, stringsEn);
+  return (
+    <input
+      type="text"
+      inputMode={field.type === 'number' ? 'decimal' : 'text'}
+      value={value ?? ''}
+      onChange={(e) => onChange(index, e.target.value)}
+      onFocus={scrollIntoViewOnFocus}
+      placeholder={field.hint || (field.type === 'number' ? S.placeholder_number : S.placeholder_text)}
+      className="w-full py-3 px-4 rounded-xl border border-slate-200 bg-white
       text-base text-slate-900 placeholder:text-slate-400
       focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
-  />
-);
+    />
+  );
+};
 
 // ── 可重复字段 ──
 const RepeatableField: React.FC<{
@@ -62,6 +67,7 @@ const RepeatableField: React.FC<{
   onRemove: (fieldIndex: number, itemIndex: number) => void;
   onUpdate: (fieldIndex: number, itemIndex: number, value: string) => void;
 }> = ({ field, index, values, onAdd, onRemove, onUpdate }) => {
+  const S = useAppStrings(strings, stringsEn);
   const addBtnRef = useRef<HTMLButtonElement>(null);
   const prevLenRef = useRef(values.length);
 
@@ -128,6 +134,7 @@ const RepeatableField: React.FC<{
 
 // ── 主页面 ──
 const SheetPage: React.FC = () => {
+  const S = useAppStrings(strings, stringsEn);
   const { question, hint, fields, answers, submitted } = useAnswerSheetStore();
   const { setAnswer, addRepeatableItem, removeRepeatableItem,
     updateRepeatableItem, submit, unsubmit } = useAnswerSheetStore();

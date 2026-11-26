@@ -4,6 +4,8 @@ import { useCalculator2Store } from '../state';
 import { useCalculator2Gestures } from '../hooks/useCalculator2Gestures';
 import { colors } from '../res/colors';
 import { strings } from '../res/strings';
+import { stringsEn } from '../res/strings.en';
+import { useAppStrings } from '../../../os/useAppStrings';
 
 /**
  * 运算符键盘 — 1列5行
@@ -20,20 +22,21 @@ interface OperatorPadProps {
 }
 
 export const OperatorPad: React.FC<OperatorPadProps> = ({ style }) => {
-  const state = useCalculator2Store(s => s.state);
-  const inputOperator = useCalculator2Store(s => s.inputOperator);
-  const onDelete = useCalculator2Store(s => s.onDelete);
-  const onClear = useCalculator2Store(s => s.onClear);
+  const s = useAppStrings(strings, stringsEn);
+  const state = useCalculator2Store(st => st.state);
+  const inputOperator = useCalculator2Store(st => st.inputOperator);
+  const onDelete = useCalculator2Store(st => st.onDelete);
+  const onClear = useCalculator2Store(st => st.onClear);
   const { bindAction } = useCalculator2Gestures();
 
   // del/clr 切换：INPUT 态 → del; RESULT/ERROR 态 → clr
   const isDelMode = state === 'INPUT' || state === 'EVALUATE';
 
   const operators = [
-    { label: strings.op_div, op: '/', actionId: 'op.div' },
-    { label: strings.op_mul, op: '*', actionId: 'op.mul' },
-    { label: strings.op_sub, op: '-', actionId: 'op.sub' },
-    { label: strings.op_add, op: '+', actionId: 'op.add' },
+    { label: s.op_div, op: '/', actionId: 'op.div' },
+    { label: s.op_mul, op: '*', actionId: 'op.mul' },
+    { label: s.op_sub, op: '-', actionId: 'op.sub' },
+    { label: s.op_add, op: '+', actionId: 'op.add' },
   ];
 
   return (
@@ -51,7 +54,7 @@ export const OperatorPad: React.FC<OperatorPadProps> = ({ style }) => {
     >
       {/* del / clr */}
       <CalcButton
-        label={isDelMode ? strings.del : strings.clr}
+        label={isDelMode ? s.del : s.clr}
         fontSize="var(--app-operator-text-button)"
         textColor="var(--app-on-surface)"
         rippleColor={colors.ripple}

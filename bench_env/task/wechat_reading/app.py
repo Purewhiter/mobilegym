@@ -532,7 +532,7 @@ class WechatReading(BaseApp):
         if not totals:
             raise ValueError("No reading records in the last week")
         max_duration = max(totals.values())
-        return [date for date, dur in totals.items() if dur == max_duration]
+        return sorted(date for date, dur in totals.items() if dur == max_duration)
 
     def best_reading_day_and_duration(self, os_state: dict[str, Any]) -> tuple[str, int]:
         """最近一周阅读时长最高的一天及分钟数。"""

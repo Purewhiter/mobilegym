@@ -1,6 +1,6 @@
 import type { StringKey } from './strings';
 
-export const stringsEn: Partial<Record<StringKey, string>> = {
+export const stringsEn: Record<StringKey, string> = {
   app_name: 'Answer Sheet',
   default_question: 'Please answer the following questions',
   placeholder_number: 'Enter a number',

@@ -65,3 +65,8 @@ export function resolveDeviceChromeProfile(input: { preference?: unknown }): Dev
   if (preference && preference !== 'auto') return explicitProfile(preference);
   return REDMI_NOTE12_TURBO_CHROME;
 }
+
+/** Active status bar height in CSS px: follows the active chrome profile, falling back to framework default. */
+export function resolveStatusBarHeight(profile: DeviceChromeProfile | null, fallbackHeight: number): number {
+  return profile ? profile.statusBar.height : fallbackHeight;
+}
