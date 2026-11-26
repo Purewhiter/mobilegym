@@ -4,6 +4,7 @@ const ChevronLeft = IcNavBack, Search = IcSearch, Menu = IcMenu, ArrowUpDown = I
 import { useSearchParams } from 'react-router-dom';
 import { useBilibiliStore } from '../state';
 import { useAuthorsByMid } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import { routes } from '../routes';
 export const UserRelationPage: React.FC = () => {
@@ -27,7 +28,7 @@ export const UserRelationPage: React.FC = () => {
     const rawList = activeTab === 'follow'
         ? (user.followingList || [])
         : (user.followersList || []);
-    const { authors: AUTHOR_DATA } = useAuthorsByMid(rawList.map(u => u.mid));
+    const { authors: AUTHOR_DATA, error: authorsError, retry: retryAuthors } = useAuthorsByMid(rawList.map(u => u.mid));
 
     const list = rawList.map(u => {
         // Hybrid logic: If the user exists in our large database (AUTHOR_DATA), use that as the source of truth
@@ -91,6 +92,7 @@ export const UserRelationPage: React.FC = () => {
             </div>
 
             {/* Search Bar */}
+            {Boolean(authorsError) && <LoadErrorView compact onRetry={retryAuthors} />}
             <div className="px-4 py-2 bg-app-surface">
                 <div className="bg-app-bg h-9 rounded-full flex items-center px-3 gap-2">
                     <Search size={16} className="text-app-text-muted" />

@@ -4,7 +4,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { IcNavBackArrow, IcClock, IcHeart, IcMoreVertical, IcPlay, IcDownloadCircle, IcShuffle, IcPause } from '../res/icons';
 import { SPOTIFY_CONFIG } from '../data';
 import type { SpotifyArtist, SpotifyPlaylist, SpotifyTrack } from '../types';
-import { loadPlaylistTracks } from '../data/loader';
+import { loadAlbumTrackEntry, loadPlaylistTracks } from '../data/loader';
 import { useSpotifyStore, selectLikedSongIds } from '../state';
 import { useShallow } from 'zustand/react/shallow';
 import { PlayingIndicator } from '../components/PlayingIndicator';
@@ -74,10 +74,8 @@ export const PlaylistPage: React.FC = () => {
         if (id && /^\d+$/.test(id)) {
             const fetchItunesData = async () => {
                 try {
-                    // 先查离线缓存（albumTracks.json），miss 才走 iTunes API
-                    const { loadAlbumTracks } = await import('../data/loader');
-                    const offlineMap = await loadAlbumTracks().catch(() => null);
-                    const cached = offlineMap?.[id];
+                    // 先查离线缓存（DeviceServer albumTracks），miss 才走 iTunes API
+                    const cached = await loadAlbumTrackEntry(id).catch(() => null);
                     if (cached) {
                         console.log(`[Spotify] PlaylistPage: offline hit for album ${id} "${cached.albumInfo.title}" (${cached.tracks.length} tracks)`);
                         setPlaylist(cached.playlist as any);

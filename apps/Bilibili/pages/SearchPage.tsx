@@ -4,6 +4,7 @@ import { IcNavBack, IcNavForward, IcSearch, IcClose, IcDelete, IcRefresh, IcEye,
 const ChevronLeft = IcNavBack, ChevronRight = IcNavForward, Search = IcSearch, X = IcClose, Trash2 = IcDelete, RefreshCw = IcRefresh, Eye = IcEye, Flame = IcFlame, PlayCircle = IcPlayCircle, Heart = IcHeart, Menu = IcMenu;
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useSearch } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { useBilibiliStore } from '../state';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import { useVirtualList } from '../../../os/hooks/useVirtualList';
@@ -728,7 +729,7 @@ export const SearchPage: React.FC = () => {
 
     const committedQuery = searchParams.get('q') || '';
     // 搜索在 device server 上对视频库执行；高亮留在页面
-    const { result: searchData } = useSearch(isResultsPage ? committedQuery : '');
+    const { result: searchData, error: searchError, retry: retrySearch } = useSearch(isResultsPage ? committedQuery : '');
     const videoById = useMemo(() => new Map(Object.entries(searchData?.videosById ?? {})), [searchData]);
     const authorByName = useMemo(
         () => new Map(Object.entries(searchData?.authorFaces ?? {}).map(([name, face]) => [name, { face }])),
@@ -967,6 +968,9 @@ export const SearchPage: React.FC = () => {
     };
 
     const renderResults = () => {
+        if (committedQuery && !searchData && searchError) {
+            return <LoadErrorView onRetry={retrySearch} className="flex-1 bg-app-surface" />;
+        }
         // 结果未到时留白，不先闪"没有找到"
         if (committedQuery && !searchData) {
             return <div className="flex-1 bg-app-surface" />;

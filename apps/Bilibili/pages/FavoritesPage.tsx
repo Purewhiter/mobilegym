@@ -7,6 +7,7 @@ import {
 import { useBilibiliStore } from '../state';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import { useVideosByIds } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { BilibiliDanmakuIcon } from '../res/icons';
 import type { BilibiliVideo } from '../types';
 import { routes } from '../routes';
@@ -137,7 +138,7 @@ export const FavoritesPage: React.FC = () => {
     const allVideoIds = new Set<string>();
     user.favoritesFolders?.forEach(f => f.videoIds?.forEach(id => allVideoIds.add(id)));
     // 收藏过的视频，按视频库顺序（与过去过滤全量列表的结果一致）
-    const { videos: allFavVideos } = useVideosByIds([...allVideoIds], 'catalog');
+    const { videos: allFavVideos, error: favError, retry: retryFavVideos } = useVideosByIds([...allVideoIds], 'catalog');
 
     const SUB_TABS: { key: FavTab; label: string }[] = [
         { key: 'folders', label: '收藏夹' },
@@ -191,6 +192,7 @@ export const FavoritesPage: React.FC = () => {
 
             {/* Content */}
             <div className="flex-1 overflow-y-auto no-scrollbar" data-scroll-container="main" data-scroll-direction="vertical">
+                {Boolean(favError) && <LoadErrorView compact onRetry={retryFavVideos} />}
                 {activeTab === 'folders' && (
                     <div className="px-4 pt-4">
                         {user.favoritesFolders?.map(folder => (

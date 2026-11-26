@@ -8,6 +8,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useBilibiliStore } from '../state';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import { useVideosByIds } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { BilibiliDanmakuIcon } from '../res/icons';
 import { routes } from '../routes';
 // Helper functions (matching HomePage)
@@ -50,8 +51,13 @@ export const SpacePage: React.FC = () => {
         ...(user.favoritesFolders || []).flatMap(f => (f.videoIds?.length ? [f.videoIds[f.videoIds.length - 1]] : [])),
         ...(user.subscribedAnime || []).map(a => a.id),
     ];
-    const { byId: videoById } = useVideosByIds(neededVideoIds);
-    const { videos: likedVideos } = useVideosByIds(user.likedVideoIds ?? [], 'catalog');
+    const { byId: videoById, error: neededError, retry: retryNeeded } = useVideosByIds(neededVideoIds);
+    const { videos: likedVideos, error: likedError, retry: retryLiked } = useVideosByIds(user.likedVideoIds ?? [], 'catalog');
+    const dataError = neededError ?? likedError;
+    const retryData = () => {
+        if (neededError) retryNeeded();
+        if (likedError) retryLiked();
+    };
 
     const hasAnime = (user.subscribedAnime?.length || 0) > 0;
     const activeTabFromUrl = (searchParams.get('tab') as 'home' | 'videos' | 'fav' | 'anime') || 'home';
@@ -123,6 +129,7 @@ export const SpacePage: React.FC = () => {
 
             {/* Content Container */}
             <div className="flex-1 bg-app-surface relative z-10 flex flex-col">
+                {Boolean(dataError) && <LoadErrorView compact onRetry={retryData} />}
                 {/* Header Info Section */}
                 <div className="px-4 pb-2 bg-app-surface rounded-t-xl -mt-3 pt-3 relative">
                     {/* Top Row: Avatar + Stats/Buttons */}

@@ -7,6 +7,7 @@ import { useParams } from 'react-router-dom';
 import { useBilibiliStore } from '../state';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import { useVideosByIds } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { BilibiliDanmakuIcon } from '../res/icons';
 import type { BilibiliVideo } from '../types';
 import { routes } from '../routes';
@@ -72,7 +73,7 @@ export const FavFolderDetailPage: React.FC = () => {
     const user = useBilibiliStore(s => s.user);
 
     const folder = user.favoritesFolders?.find(f => f.id === folderId) || user.favoritesFolders?.[0];
-    const { videos } = useVideosByIds(folder?.videoIds ?? [], 'catalog');
+    const { videos, error, retry } = useVideosByIds(folder?.videoIds ?? [], 'catalog');
 
     return (
         <div className="flex flex-col h-full bg-app-surface font-sans">
@@ -125,7 +126,9 @@ export const FavFolderDetailPage: React.FC = () => {
                         onTap={bindNav(routes.video, { params: { bvid: video.id }, search: { tab: 'intro' } })}
                     />
                 ))}
-                {videos.length === 0 && (
+                {error && videos.length === 0 ? (
+                    <LoadErrorView onRetry={retry} />
+                ) : videos.length === 0 && (
                     <div className="flex flex-col items-center justify-center pt-32 text-app-text-muted">
                         <IcStar size={48} className="mb-4 text-gray-200" />
                         <p className="text-[14px]">收藏夹为空</p>

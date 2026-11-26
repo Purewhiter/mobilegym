@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { Routes, Route, MemoryRouter, useLocation, UNSAFE_NavigationContext } from 'react-router-dom';
+import { Route, MemoryRouter, useLocation, UNSAFE_NavigationContext } from 'react-router-dom';
+import { ActivityRouteHost } from '../../os/components/ActivityRouteHost';
 import { useAppNavigationHandler } from '../../os/hooks/useAppNavigationHandler';
 import { useNav } from '../../os/navigation';
 import { useMapStore } from './state';
@@ -103,6 +104,8 @@ const MapNavigationHandler: React.FC = () => {
   return null;
 };
 
+const MAP_MAIN_TABS = ['/', '/me', '/contribute'] as const;
+
 /** 父级为 pointer-events-none 时，全屏子页需恢复点击命中 */
 const FullScreenRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="pointer-events-auto h-full min-h-0 w-full min-w-0">{children}</div>
@@ -133,7 +136,7 @@ const AppContent: React.FC = () => {
           </div>
         )}
         <div className="pointer-events-none absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col">
-          <Routes>
+          <ActivityRouteHost persistent={MAP_MAIN_TABS}>
           <Route path="/" element={null} />
           <Route path="/me" element={<MePage />} />
           <Route path="/contribute" element={<ContributePage />} />
@@ -249,7 +252,7 @@ const AppContent: React.FC = () => {
               </FullScreenRoute>
             }
           />
-          </Routes>
+          </ActivityRouteHost>
         </div>
       </div>
       {showBottomNav && <BottomNav />}

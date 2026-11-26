@@ -5,6 +5,7 @@ import { useVirtualList } from '../../../os/hooks/useVirtualList';
 import type { BilibiliVideo } from '../data';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import { usePartitionVideos } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { BilibiliDanmakuIcon, IcMonitorPlay, IcNavBack } from '../res/icons';
 import {
   formatBilibiliDuration,
@@ -116,7 +117,7 @@ export const PartitionDetailPage: React.FC = () => {
     () => (partitionGroup ? [...partitionGroup.aliases] : [normalizedLabel]),
     [partitionGroup, normalizedLabel],
   );
-  const { videos: filteredVideos, loading } = usePartitionVideos(normalizedLabel, targetNames);
+  const { videos: filteredVideos, loading, error, retry } = usePartitionVideos(normalizedLabel, targetNames);
 
   const videoRows = useMemo(() => {
     const rows: BilibiliVideo[][] = [];
@@ -159,7 +160,9 @@ export const PartitionDetailPage: React.FC = () => {
         data-scroll-container="main"
         data-scroll-direction="vertical"
       >
-        {loading ? null : filteredVideos.length === 0 ? (
+        {loading ? null : error && filteredVideos.length === 0 ? (
+          <LoadErrorView onRetry={retry} />
+        ) : filteredVideos.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-gray-400 mt-20">
             <p>{isEnglish ? 'No related videos yet' : '暂无相关视频'}</p>
           </div>

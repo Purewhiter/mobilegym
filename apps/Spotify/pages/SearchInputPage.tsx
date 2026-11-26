@@ -11,7 +11,7 @@ import { setJsonpCallback, removeJsonpCallback, type ITunesResponse, type ITunes
 import { TrackMenuSheet } from '../components/TrackMenuSheet';
 import { AddToPlaylistSheet } from '../components/AddToPlaylistSheet';
 import { localizeSpotifyText } from '../utils/localizeSpotifyText';
-import { loadSearchResults } from '../data/loader';
+import { loadSearchResultByQuery } from '../data/loader';
 import { openSaveLocation } from '../components/LikedToast';
 import { inferLargeArtworkUrl } from '../utils/artwork';
 import { base36, nextStream } from '../../../os/RandomService';
@@ -142,10 +142,9 @@ export const SearchInputPage: React.FC = () => {
     setResults([]);
     setLoading(true);
 
-    const offlineMap = await loadSearchResults().catch(() => null);
+    const offlineEntry = await loadSearchResultByQuery(query).catch(() => null);
     if (lastCallbackRef.current !== batchId) return;
 
-    const offlineEntry = offlineMap?.[query.toLowerCase()];
     if (offlineEntry && (offlineEntry.songs.length > 0 || offlineEntry.artists.length > 0 || offlineEntry.albums.length > 0)) {
       const { songs: offlineSongs, artists: offlineArtists, albums: offlineAlbums } = offlineEntry;
       console.log(

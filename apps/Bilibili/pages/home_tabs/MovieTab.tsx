@@ -2,6 +2,7 @@ import React from 'react';
 import { useLocale } from '@/apps/Bilibili/locale';
 import type { BilibiliVideo } from '../../data';
 import { useRankings } from '../../hooks/useData';
+import { LoadErrorView } from '../../components/LoadErrorView';
 import { useBilibiliGestures } from '../../hooks/useBilibiliGestures';
 import { routes } from '../../routes';
 
@@ -19,7 +20,7 @@ export const MovieTab: React.FC = () => {
   const locale = useLocale();
   const isEnglish = locale === 'en';
   const { bindNav } = useBilibiliGestures();
-  const { rankings, videoById } = useRankings(featuredRankingKeys);
+  const { rankings, videoById, error, retry } = useRankings(featuredRankingKeys);
   const bannerItems = featuredRankingKeys.map((key) => {
     const item = rankings[key]?.[0];
     const video = item ? videoById.get(item.id) : undefined;
@@ -32,6 +33,7 @@ export const MovieTab: React.FC = () => {
 
   return (
     <div className="pb-20">
+      {Boolean(error) && cards.length === 0 && <LoadErrorView compact onRetry={retry} />}
       <div className="w-full aspect-[16/9] bg-[#20242E] relative overflow-hidden">
         <div className="h-full flex overflow-x-auto snap-x snap-mandatory no-scrollbar">
           {bannerItems.map((item) => (

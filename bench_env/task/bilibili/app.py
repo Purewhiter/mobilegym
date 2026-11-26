@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime, timedelta, timezone
-from functools import lru_cache
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from bench_env.env.device_view import DeviceView
 from bench_env.task.base import BaseApp
 
 try:
@@ -45,85 +43,14 @@ SEARCHABLE_AUTHOR_NAMES: tuple[str, ...] = (
     "小白工坊志",
 )
 
-_ROOT = Path(__file__).resolve().parents[3]
-_BILI_DATA_DIR = _ROOT / "apps" / "Bilibili" / "data"
-_AUTHORS_JSON = _BILI_DATA_DIR / "authors.json"
-_VIDEO_DETAILS_JSONL = _BILI_DATA_DIR / "videoDetails.jsonl"
-_RANKINGS_JSON = _BILI_DATA_DIR / "rankings.json"
-_VIDEOS_JSON = _BILI_DATA_DIR / "videos.json"
+def _catalog() -> DeviceView:
+    """Catalog-only queries backed by the device server's Bilibili module."""
+    return DeviceView("bilibili", {})
 
 
-@lru_cache(maxsize=1)
 def load_rankings() -> dict[str, Any]:
-    return json.loads(_RANKINGS_JSON.read_text(encoding="utf-8"))
-
-
-@lru_cache(maxsize=1)
-def load_authors() -> dict[str, dict[str, Any]]:
-    return json.loads(_AUTHORS_JSON.read_text(encoding="utf-8"))
-
-
-@lru_cache(maxsize=1)
-def build_title_to_bvid() -> dict[str, str]:
-    title_to_bvid: dict[str, str] = {}
-    rankings = load_rankings()
-    for items in rankings.values():
-        if not isinstance(items, list):
-            continue
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            bvid = item.get("id")
-            title = item.get("title")
-            title_key = str(title or "").strip()
-            if bvid and title_key and title_key not in title_to_bvid:
-                title_to_bvid[title_key] = str(bvid)
-    return title_to_bvid
-
-
-@lru_cache(maxsize=1)
-def load_videos() -> list[dict[str, Any]]:
-    """videos.json 是 Bilibili 视频大库，每条含 id/title/author/plays/date/... 。"""
-    return json.loads(_VIDEOS_JSON.read_text(encoding="utf-8"))
-
-
-@lru_cache(maxsize=1)
-def _videos_by_bvid() -> dict[str, dict[str, Any]]:
-    out: dict[str, dict[str, Any]] = {}
-    for item in load_videos():
-        if not isinstance(item, dict):
-            continue
-        bvid = item.get("id")
-        if bvid:
-            out[str(bvid)] = item
-    return out
-
-
-@lru_cache(maxsize=1)
-def _videos_by_author() -> dict[str, list[dict[str, Any]]]:
-    out: dict[str, list[dict[str, Any]]] = {}
-    for item in load_videos():
-        if not isinstance(item, dict):
-            continue
-        author = str(item.get("author") or "").strip()
-        if not author:
-            continue
-        out.setdefault(author, []).append(item)
-    return out
-
-
-@lru_cache(maxsize=1)
-def load_video_details() -> dict[str, dict[str, Any]]:
-    data: dict[str, dict[str, Any]] = {}
-    with _VIDEO_DETAILS_JSONL.open("r", encoding="utf-8") as file:
-        for line in file:
-            row = line.strip()
-            if not row:
-                continue
-            obj = json.loads(row)
-            bvid = str(obj["bvid"])
-            data[bvid] = obj
-    return data
+    data = _catalog().query("rankings", {})
+    return dict(data.get("rankings") or {}) if isinstance(data, dict) else {}
 
 
 def norm_name(value: str) -> str:
@@ -465,18 +392,16 @@ class Bilibili(BaseApp):
         raw_name = str(name or "").strip()
         if raw_name in AUTHOR_NAME_TO_MID:
             return AUTHOR_NAME_TO_MID[raw_name]
-        target = norm_name(raw_name)
-        for key, value in load_authors().items():
-            author = value
-            if norm_name(str(author.get("name") or "")) == target:
-                return key
+        hit = _catalog().query("authorByName", {"name": raw_name})
+        if isinstance(hit, dict) and hit.get("mid"):
+            return str(hit["mid"])
         raise ValueError(f"Bilibili author not found: {name}")
 
     @classmethod
     def author_by_mid(cls, mid: str | int) -> dict[str, Any]:
         mid_str = str(mid)
-        authors = load_authors()
-        if mid_str not in authors:
+        authors = _catalog().query("authors", {"mids": [mid_str]})
+        if not isinstance(authors, dict) or mid_str not in authors:
             raise ValueError(f"Bilibili author mid not found: {mid}")
         return authors[mid_str]
 
@@ -491,7 +416,8 @@ class Bilibili(BaseApp):
 
     @classmethod
     def ranking_entry(cls, partition: str, rank: int) -> dict[str, Any]:
-        items = load_rankings().get(partition)
+        data = _catalog().query("rankings", {"keys": [partition]})
+        items = (data.get("rankings") or {}).get(partition) if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ValueError(f"Bilibili ranking partition not found: {partition}")
         for item in items:
@@ -510,12 +436,12 @@ class Bilibili(BaseApp):
 
     @classmethod
     def video_entry_by_bvid(cls, bvid: str) -> dict[str, Any]:
-        """按 bvid 从 videos.json（大库）中读取视频条目（含 title/author/plays/date）。"""
+        """按 bvid 从 Bilibili catalog 中读取视频条目（含 title/author/plays/date）。"""
         bvid_str = str(bvid or "")
-        entry = _videos_by_bvid().get(bvid_str)
-        if entry is None:
+        videos = _catalog().query("videos", {"ids": [bvid_str]}) if bvid_str else []
+        if not isinstance(videos, list) or not videos:
             raise ValueError(f"Bilibili video not found in videos.json: {bvid}")
-        return entry
+        return videos[0]
 
     @classmethod
     def ranking_video_entry(cls, partition: str, rank: int) -> dict[str, Any]:
@@ -530,11 +456,12 @@ class Bilibili(BaseApp):
 
     @classmethod
     def videos_by_author(cls, author_name: str) -> list[dict[str, Any]]:
-        """按作者显示名从 videos.json 中找到所有视频。"""
+        """按作者显示名从 Bilibili catalog 中找到所有视频。"""
         target = str(author_name or "").strip()
         if not target:
             return []
-        return list(_videos_by_author().get(target, []))
+        result = _catalog().query("videosByAuthor", {"author": target})
+        return list(result) if isinstance(result, list) else []
 
     @classmethod
     def author_videos_in_year_month(
@@ -593,13 +520,18 @@ class Bilibili(BaseApp):
         cls, partition: str, top_rank: int, *, top_n: int
     ) -> list[dict[str, Any]]:
         """排行榜前 top_rank 名里按 plays 降序取 top_n 条（并列按 rank 升序）；候选不足时抛错。"""
-        items = load_rankings().get(partition)
+        data = _catalog().query("rankings", {"keys": [partition]})
+        items = (data.get("rankings") or {}).get(partition) if isinstance(data, dict) else None
+        videos_by_id = data.get("videosById") if isinstance(data, dict) and isinstance(data.get("videosById"), dict) else {}
         if not isinstance(items, list):
             raise ValueError(f"Bilibili ranking partition not found: {partition}")
         prefix = [item for item in items if isinstance(item, dict) and int(item.get("rank") or 0) <= int(top_rank)]
         detailed: list[dict[str, Any]] = []
         for item in prefix:
-            entry = cls.video_entry_by_bvid(str(item["id"]))
+            bvid = str(item["id"])
+            entry = videos_by_id.get(bvid)
+            if entry is None:
+                entry = cls.video_entry_by_bvid(bvid)
             detailed.append({**entry, "rank": int(item["rank"])})
         detailed.sort(key=lambda v: (-float(v.get("plays") or 0), int(v.get("rank") or 0)))
         if int(top_n) <= 0:
@@ -681,17 +613,30 @@ class Bilibili(BaseApp):
     @classmethod
     def bvid_from_title(cls, title: str) -> str:
         title_str = str(title or "").strip()
-        if title_str not in build_title_to_bvid():
+        bvid = _catalog().query("bvidByTitle", {"title": title_str}) if title_str else None
+        if not bvid:
             raise ValueError(f"Bilibili video title not found in rankings: {title}")
-        return build_title_to_bvid()[title_str]
+        return str(bvid)
 
     @classmethod
     def video_detail(cls, bvid: str) -> dict[str, Any]:
         bvid_str = str(bvid or "")
-        details = load_video_details()
-        if bvid_str not in details:
+        detail = _catalog().query("videoDetail", {"bvid": bvid_str, "strict": True}) if bvid_str else None
+        if not isinstance(detail, dict):
             raise ValueError(f"Bilibili video detail not found: {bvid}")
-        return details[bvid_str]
+        comments_obj = detail.get("comments")
+        comments_list = comments_obj.get("comments") if isinstance(comments_obj, dict) else []
+        video = detail.get("video") if isinstance(detail.get("video"), dict) else {}
+        return {
+            "bvid": bvid_str,
+            "title": video.get("title", ""),
+            "tags": list(detail.get("tags") or []),
+            "online": detail.get("online") if detail.get("online") is not None else "0",
+            "comments": list(comments_list or []),
+            "count": int(comments_obj.get("count", len(comments_list or [])))
+            if isinstance(comments_obj, dict)
+            else 0,
+        }
 
     @classmethod
     def comment_by_contains(cls, bvid: str, needle: str) -> dict[str, Any]:

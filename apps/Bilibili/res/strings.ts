@@ -15,6 +15,10 @@ export const strings = {
   shop_blind_box: '盲盒',
   shop_event_show: '漫展演出',
   shop_all_categories: '分类',
+
+  // Data loading states
+  load_failed: '加载失败，请重试',
+  retry: '重试',
 } as const;
 
 export type StringKey = keyof typeof strings;

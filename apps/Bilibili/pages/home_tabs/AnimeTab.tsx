@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useLocale } from '@/apps/Bilibili/locale';
 import type { BilibiliVideo } from '../../data';
 import { useRankings } from '../../hooks/useData';
+import { LoadErrorView } from '../../components/LoadErrorView';
 import { useBilibiliGestures } from '../../hooks/useBilibiliGestures';
 import { routes } from '../../routes';
 
@@ -32,7 +33,7 @@ export const AnimeTab: React.FC = () => {
   const isEnglish = locale === 'en';
   const [searchParams] = useSearchParams();
   const { bindNav } = useBilibiliGestures();
-  const { rankings, videoById } = useRankings(ANIME_RANKING_KEYS);
+  const { rankings, videoById, error, retry } = useRankings(ANIME_RANKING_KEYS);
   const animeRankParam = searchParams.get('animeRank');
   const activeRankingTabKey = isRankingTabKey(animeRankParam) ? animeRankParam : 'bangumi';
   const activeRankingTab = rankingTabs.find((tab) => tab.key === activeRankingTabKey) || rankingTabs[0];
@@ -48,6 +49,7 @@ export const AnimeTab: React.FC = () => {
 
   return (
     <div className="pb-20">
+      {Boolean(error) && cards.length === 0 && <LoadErrorView compact onRetry={retry} />}
       <div className="w-full aspect-[16/7] bg-[#1F2430] relative overflow-hidden">
         <div className="h-full flex overflow-x-auto snap-x snap-mandatory no-scrollbar">
           {bannerItems.map((item) => (

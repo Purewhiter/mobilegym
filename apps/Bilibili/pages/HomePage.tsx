@@ -3,6 +3,7 @@ import { IcSearch, IcGaming, IcMail, IcMenu, IcMonitorPlay, IcMute, IcMoreVertic
 const Search = IcSearch, Gamepad2 = IcGaming, Mail = IcMail, Menu = IcMenu, MonitorPlay = IcMonitorPlay, VolumeX = IcMute, MoreVertical = IcMoreVertical, ThumbsUp = IcLike, AlignLeft = IcAlignLeft;
 import type { BilibiliVideo } from '../data';
 import { useVideosByIds } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 
 import { RECOMMEND_DATA } from '../data/recommendData';
 import { useBilibiliStore } from '../state';
@@ -209,6 +210,7 @@ export const HomePage: React.FC<HomePageProps> = ({ activeTab: urlTab = 'recomme
 
                 return (
                     <div className="flex-1 overflow-y-auto no-scrollbar">
+                        {Boolean(recommended.error) && <LoadErrorView compact onRetry={recommended.retry} />}
                         {/* Big Card for the first video */}
                         {firstVideo && <BigVideoCard video={firstVideo} locale={locale} />}
 

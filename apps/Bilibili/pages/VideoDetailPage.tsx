@@ -7,6 +7,7 @@ import { BILIBILI_CONFIG } from '../data';
 import { CommentsData, CommentReply } from '../types';
 import type { BilibiliVideo } from '../types';
 import { useAuthorsByMid, useVideoDetail } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { useSystemTime } from '../../../os/useSystemTime';
 import { realNow } from '../../../os/TimeService';
 import * as TimeService from '../../../os/TimeService';
@@ -174,7 +175,7 @@ export const VideoDetailPage: React.FC = () => {
     const { now } = useSystemTime();
 
     // 视频、相关推荐、标签、在线人数、评论、UP 主资料：一次查询；到达前页面留白
-    const detail = useVideoDetail(bvid);
+    const { detail, error: detailError, retry: retryDetail } = useVideoDetail(bvid);
     const { authors: AUTHOR_DATA } = useAuthorsByMid(RECOMMENDED_UP_MIDS);
 
     const toggleFollow = useBilibiliStore(s => s.toggleFollow);
@@ -650,7 +651,21 @@ export const VideoDetailPage: React.FC = () => {
     const isFollowed = isFollowing(mid || '');
 
     if (!detail) {
-        return <div className="flex flex-col h-full bg-app-surface" data-status-bar-foreground="light"><div className="w-full bg-black pt-10"><div className="aspect-video w-full bg-black" /></div></div>;
+        return (
+            <div className="flex flex-col h-full bg-app-surface" data-status-bar-foreground="light">
+                <div className="w-full bg-black pt-10 relative">
+                    <button
+                        type="button"
+                        {...bindBack()}
+                        className="absolute top-12 left-3 z-20 p-1 text-white"
+                    >
+                        <ChevronLeft size={24} />
+                    </button>
+                    <div className="aspect-video w-full bg-black" />
+                </div>
+                {detailError ? <LoadErrorView onRetry={retryDetail} className="flex-1" /> : null}
+            </div>
+        );
     }
 
     return (

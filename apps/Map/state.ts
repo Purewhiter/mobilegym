@@ -228,7 +228,7 @@ const initialState: MapState = {
 
 // ── Store ──────────────────────────────────────────────────────────
 
-// State lives in the device server session (device/stateOnly.ts); the actions
+// State lives in the device server session (apps/Map/device); the actions
 // below run here as before and every write is saved there. The live view
 // (location, current results and sheets, SDK handles) is page-only, as it was
 // when the store left it out of persistence.
@@ -238,7 +238,6 @@ const mapStore = createDeviceAppStore<MapState, MapActions>(
   {
     localKeys: ['_temp', 'currentLocation', 'currentView'],
     syncSetState: true,
-    migrateLocalStorage: true,
     // Snapshots injected by tasks may carry history entries in an older shape.
     normalize: (state) =>
       (isNormalizedSearchHistory(state.searchHistory)

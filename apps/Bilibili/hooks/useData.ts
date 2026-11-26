@@ -27,32 +27,44 @@ const EMPTY_VIDEOS: BilibiliVideo[] = [];
  */
 export function useVideosByIds(ids: readonly string[], order: 'ids' | 'catalog' = 'ids') {
   const enabled = ids.length > 0;
-  const { data, loading } = useCatalogQuery<BilibiliVideo[]>('videos', { ids, order }, enabled, true);
+  const { data, loading, error, retry } = useCatalogQuery<BilibiliVideo[]>('videos', { ids, order }, enabled, true);
   const videos = enabled ? (data ?? EMPTY_VIDEOS) : EMPTY_VIDEOS;
   const byId = useMemo(() => new Map(videos.map((video) => [video.id, video])), [videos]);
-  return { videos, byId, loading: enabled && loading };
+  return { videos, byId, loading: enabled && loading, error: enabled ? error : undefined, retry };
 }
 
 /** Catalog authors by mid; unknown mids are absent from the map. */
 export function useAuthorsByMid(mids: readonly (string | number)[]) {
   const enabled = mids.length > 0;
-  const { data, loading } = useCatalogQuery<Record<string, UserInfo>>(
+  const { data, loading, error, retry } = useCatalogQuery<Record<string, UserInfo>>(
     'authors',
     { mids: mids.map(String) },
     enabled,
   );
-  return { authors: (enabled ? data : undefined) ?? EMPTY_AUTHORS, loading: enabled && loading };
+  return {
+    authors: (enabled ? data : undefined) ?? EMPTY_AUTHORS,
+    loading: enabled && loading,
+    error: enabled ? error : undefined,
+    retry,
+  };
 }
 const EMPTY_AUTHORS: Record<string, UserInfo> = {};
 
 /** An author or commenter profile, with uploads merged with their full video records. */
 export function useUserProfile(mid: string | undefined) {
-  const { data, loading } = useCatalogQuery<{ user: UserInfo | null; videos: BilibiliVideo[] }>(
+  const enabled = Boolean(mid);
+  const { data, loading, error, retry } = useCatalogQuery<{ user: UserInfo | null; videos: BilibiliVideo[] }>(
     'profile',
     { mid },
-    Boolean(mid),
+    enabled,
   );
-  return { user: data?.user, videos: data?.videos ?? EMPTY_VIDEOS, loading };
+  return {
+    user: data?.user,
+    videos: data?.videos ?? EMPTY_VIDEOS,
+    loading: enabled && loading,
+    error: enabled ? error : undefined,
+    retry,
+  };
 }
 
 export interface VideoDetail {
@@ -67,25 +79,28 @@ export interface VideoDetail {
 }
 
 export function useVideoDetail(bvid: string | undefined) {
-  const { data } = useCatalogQuery<VideoDetail>('videoDetail', { bvid }, Boolean(bvid));
+  const enabled = Boolean(bvid);
+  const { data, loading, error, retry } = useCatalogQuery<VideoDetail>('videoDetail', { bvid }, enabled);
   // Only a result for the current id counts; until then the page shows nothing.
-  return data && data.bvid === bvid ? data : undefined;
+  const detail = data && data.bvid === bvid ? data : undefined;
+  return { detail, loading: enabled && loading, error: enabled ? error : undefined, retry };
 }
 
 export function usePartitionVideos(label: string, names: readonly string[]) {
-  const { data, loading } = useCatalogQuery<BilibiliVideo[]>('partition', { label, names }, Boolean(label));
-  return { videos: data ?? EMPTY_VIDEOS, loading };
+  const enabled = Boolean(label);
+  const { data, loading, error, retry } = useCatalogQuery<BilibiliVideo[]>('partition', { label, names }, enabled);
+  return { videos: data ?? EMPTY_VIDEOS, loading: enabled && loading, error: enabled ? error : undefined, retry };
 }
 
 /** Ranking lists for `keys`, with every listed video's full record. */
 export function useRankings(keys: readonly string[]) {
-  const { data, loading } = useCatalogQuery<{
+  const { data, loading, error, retry } = useCatalogQuery<{
     rankings: Record<string, RankingVideo[]>;
     videosById: Record<string, BilibiliVideo>;
   }>('rankings', { keys });
   const rankings = data?.rankings ?? EMPTY_RANKINGS;
   const videoById = useMemo(() => new Map(Object.entries(data?.videosById ?? {})), [data]);
-  return { rankings, videoById, loading };
+  return { rankings, videoById, loading, error, retry };
 }
 const EMPTY_RANKINGS: Record<string, RankingVideo[]> = {};
 
@@ -101,6 +116,7 @@ export interface SearchResult {
 }
 
 export function useSearch(q: string) {
-  const { data, loading } = useCatalogQuery<SearchResult>('search', { q }, Boolean(q));
-  return { result: q ? data : undefined, loading };
+  const enabled = Boolean(q);
+  const { data, loading, error, retry } = useCatalogQuery<SearchResult>('search', { q }, enabled);
+  return { result: q ? data : undefined, loading: enabled && loading, error: enabled ? error : undefined, retry };
 }

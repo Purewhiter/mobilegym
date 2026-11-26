@@ -4,14 +4,13 @@ Map app state accessor.
 
 from __future__ import annotations
 
-import json
 import math
 import random
 import re
 from decimal import Decimal, ROUND_HALF_UP
-from pathlib import Path
 from typing import Any, ClassVar
 
+from bench_env.env.device_view import DeviceView
 from bench_env.task.base import BaseApp
 from bench_env.task.common_tasks import build_answer_checks, match_duration, normalize_text
 from bench_env.task.utils import (
@@ -107,9 +106,10 @@ DRIVING_OD_PAIRS: list[tuple[str, str]] = [
 ]
 
 
-_MAP_DATA_DIR = Path(__file__).resolve().parents[3] / "apps" / "Map" / "data"
-_MAP_PLACES_PATH = _MAP_DATA_DIR / "places.json"
-_MAP_ROUTES_PATH = _MAP_DATA_DIR / "routes.json"
+def _catalog() -> DeviceView:
+    """Catalog-only queries backed by the device server's Map module."""
+    return DeviceView("map", {})
+
 
 # 模拟器默认设备位置（与 os/data/simulatorConfig.ts 一致）
 DEFAULT_DEVICE_LOCATION: tuple[float, float] = (39.9794688, 116.3323982)
@@ -218,25 +218,10 @@ class Map(BaseApp):
     mechanism exposes the necessary info if the agent has navigated there.
     """
 
-    _places_cache: ClassVar[dict[str, Any] | None] = None
-    _routes_cache: ClassVar[dict[str, Any] | None] = None
-
     @staticmethod
     def sample_driving_od(env_state: dict, rng: random.Random) -> dict[str, str]:
         oh, dh = rng.choice(DRIVING_OD_PAIRS)
         return {"origin": oh, "destination": dh}
-
-    @classmethod
-    def _load_places(cls) -> dict[str, Any]:
-        if cls._places_cache is None:
-            cls._places_cache = json.loads(_MAP_PLACES_PATH.read_text(encoding="utf-8"))
-        return cls._places_cache
-
-    @classmethod
-    def _load_routes(cls) -> dict[str, Any]:
-        if cls._routes_cache is None:
-            cls._routes_cache = json.loads(_MAP_ROUTES_PATH.read_text(encoding="utf-8"))
-        return cls._routes_cache
 
     @staticmethod
     def _pick_zh_text(value: Any) -> str:
@@ -343,18 +328,15 @@ class Map(BaseApp):
         """
         if limit is None:
             limit = cls.SEARCH_PAGE_SIZE
-        places_data = cls._load_places()
-        index = places_data.get("search_index") or {}
-        place_ids = index.get(query)
-        if not isinstance(place_ids, list) or not place_ids:
+        data = _catalog().query(
+            "searchPlaces",
+            {"query": query, "limit": int(limit), "allowAcrossSnapshot": True},
+        )
+        rows = data.get("rows") if isinstance(data, dict) else None
+        if not isinstance(rows, list) or not rows:
             return []
-        if limit > 0:
-            place_ids = place_ids[:limit]
-        place_ids = [str(pid) for pid in place_ids]
-        places = places_data.get("places") or {}
         results: list[dict[str, Any]] = []
-        for place_id in place_ids:
-            raw = places.get(place_id)
+        for raw in rows:
             if not isinstance(raw, dict):
                 continue
             result = cls._normalize_place(raw)
@@ -487,8 +469,10 @@ class Map(BaseApp):
 
     @classmethod
     def geo_route_from_current(cls, place_id: str, mode: str) -> dict[str, Any]:
-        routes = cls._load_routes().get("routes") or {}
-        raw = routes.get(f"current>{place_id}>{mode}")
+        raw = _catalog().query(
+            "routeBetween",
+            {"originId": "current", "destId": str(place_id), "mode": str(mode)},
+        )
         if not isinstance(raw, dict):
             raise ValueError(f"offline {mode} route missing for place_id={place_id!r}")
         return cls._normalize_route(raw)
@@ -500,8 +484,10 @@ class Map(BaseApp):
         dest_id: str,
         mode: str,
     ) -> dict[str, Any]:
-        routes = cls._load_routes().get("routes") or {}
-        raw = routes.get(f"{origin_id}>{dest_id}>{mode}")
+        raw = _catalog().query(
+            "routeBetween",
+            {"originId": str(origin_id), "destId": str(dest_id), "mode": str(mode)},
+        )
         if not isinstance(raw, dict):
             raise ValueError(f"offline {mode} route missing for {origin_id!r} -> {dest_id!r}")
         return cls._normalize_route(raw)

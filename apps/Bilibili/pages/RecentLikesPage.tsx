@@ -4,6 +4,7 @@ const ChevronLeft = IcNavBack, Search = IcSearch, MoreVertical = IcMoreVertical,
 import { useBilibiliStore } from '../state';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import { useVideosByIds } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { routes } from '../routes';
 // Helper for formatting stats numbers
 const formatStat = (num: number | string | undefined) => {
@@ -38,7 +39,7 @@ const formatDuration = (val: number | string | undefined) => {
 export const RecentLikesPage: React.FC = () => {
     const { bindBack, bindNav } = useBilibiliGestures();
     const user = useBilibiliStore(s => s.user);
-    const { videos: likedVideos } = useVideosByIds(user.likedVideoIds ?? [], 'catalog');
+    const { videos: likedVideos, error, retry } = useVideosByIds(user.likedVideoIds ?? [], 'catalog');
 
     return (
         <div className="flex flex-col h-full bg-app-surface font-sans">
@@ -57,6 +58,7 @@ export const RecentLikesPage: React.FC = () => {
 
             {/* List */}
             <div className="flex-1 overflow-y-auto" data-scroll-container="main" data-scroll-direction="vertical">
+                {Boolean(error) && likedVideos.length === 0 && <LoadErrorView onRetry={retry} />}
                 {likedVideos.map(video => (
                     <div key={video.id} className="flex gap-3 px-4 py-3 border-b border-app-bg active:bg-gray-50 transition-colors cursor-pointer" {...bindNav(routes.video, { params: { bvid: video.id }, search: { tab: 'intro' } })}>
                         {/* Thumbnail */}

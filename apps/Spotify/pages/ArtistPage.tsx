@@ -9,7 +9,7 @@ import { TrackMenuSheet } from '../components/TrackMenuSheet';
 import { AddToPlaylistSheet } from '../components/AddToPlaylistSheet';
 import type { SpotifyTrack } from '../types';
 import { localizeSpotifyText } from '../utils/localizeSpotifyText';
-import { loadArtistTracks } from '../data/loader';
+import { loadArtistTracksByName } from '../data/loader';
 import { inferLargeArtworkUrl } from '../utils/artwork';
 import { searchITunes } from '../utils/itunes';
 import { int, stream } from '../../../os/RandomService';
@@ -80,9 +80,8 @@ export const ArtistPage: React.FC = () => {
         const fetchData = async () => {
             setLoading(true);
             try {
-                // 先查本地离线数据，miss 才走 iTunes API
-                const offline = await loadArtistTracks().catch(() => null);
-                const offlineTracks = offline?.[name.toLowerCase()];
+                // 先查本地离线数据（DeviceServer artistTracks），miss 才走 iTunes API
+                const offlineTracks = await loadArtistTracksByName(name).catch(() => null);
                 if (offlineTracks) {
                     console.log(`[Spotify] ArtistPage: offline hit for "${name}" (${offlineTracks.length} tracks)`);
                 } else {

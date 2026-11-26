@@ -14,4 +14,8 @@ export const stringsEn: Partial<Record<StringKey, string>> = {
   shop_blind_box: 'Blind Box',
   shop_event_show: 'Events & Shows',
   shop_all_categories: 'Categories',
+
+  // Data loading states
+  load_failed: 'Failed to load. Please try again.',
+  retry: 'Retry',
 };

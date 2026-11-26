@@ -7,6 +7,7 @@ import {
 } from '../res/icons';
 const ChevronLeft = IcNavBack, Search = IcSearch, MoreHorizontal = IcMore, Zap = IcLightning, ZapOff = IcLightningOff, MapPin = IcLocation, BadgeCheck = IcBadgeCheck, CheckCircle2 = IcCheckCircle, ChevronDown = IcExpand, X = IcClose, MonitorPlay = IcMonitorPlay, MessageSquareText = IcMessageSquareText, Video = IcVideo, Play = IcPlay, Forward = IcForward, ThumbsUp = IcLike, MessageSquare = IcMessage, PlayCircle = IcPlayCircle, ListFilter = IcFilter, PlaySquare = IcPlaySquare, MoreVertical = IcMoreVertical;
 import { useAuthorsByMid, useUserProfile } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { useBilibiliStore } from '../state';
 import { BILIBILI_CONFIG } from '../data';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
@@ -131,6 +132,20 @@ export const UserProfilePage: React.FC = () => {
 
     if (!author && profile.loading) {
         return <div className="flex flex-col h-full bg-app-surface" />;
+    }
+
+    if (!author && profile.error) {
+        return (
+            <div className="flex flex-col h-full bg-app-surface items-center justify-center">
+                <LoadErrorView onRetry={profile.retry} />
+                <button
+                    {...bindBack()}
+                    className="px-4 py-2 bg-gray-100 rounded-full text-sm"
+                >
+                    返回
+                </button>
+            </div>
+        );
     }
 
     if (!author) {

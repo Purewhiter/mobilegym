@@ -2,6 +2,7 @@ import React from 'react';
 import { IcChart, IcCalendar, IcAward } from '../../res/icons';
 import { HOT_DATA } from '../../data/hotData';
 import { useVideosByIds } from '../../hooks/useData';
+import { LoadErrorView } from '../../components/LoadErrorView';
 import { useBilibiliGestures } from '../../hooks/useBilibiliGestures';
 import { useLocale } from '@/apps/Bilibili/locale';
 import {
@@ -21,7 +22,7 @@ export const HotTab: React.FC = () => {
   const locale = useLocale();
   const isEnglish = locale === 'en';
   const { bindNav } = useBilibiliGestures();
-  const { byId: videoById, loading } = useVideosByIds(HOT_IDS);
+  const { byId: videoById, loading, error, retry } = useVideosByIds(HOT_IDS);
 
   const iconItems = [
     {
@@ -72,6 +73,7 @@ export const HotTab: React.FC = () => {
       </div>
 
       <div className="flex flex-col gap-2 px-2">
+        {Boolean(error) && <LoadErrorView compact onRetry={retry} className="rounded-lg" />}
         {!loading && HOT_DATA.map((video, index) => {
           const displayVideo = videoById.get(video.id) || video;
           return (

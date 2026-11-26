@@ -4,24 +4,19 @@ Spotify app state accessor.
 
 from __future__ import annotations
 
-import json
 import re
 from collections import Counter
-from pathlib import Path
 from typing import Any, List, Optional
 
+from bench_env.env.device_view import DeviceView
 from bench_env.task.base import BaseApp
 from bench_env.task.common_tasks import match_track_duration, match_value
 from bench_env.task.utils import norm, to_simplified
 
-_SEARCH_RESULTS_PATH = Path(__file__).resolve().parents[3] / "apps" / "Spotify" / "data" / "searchResults.json"
-_SEARCH_RESULTS: dict[str, Any] = json.loads(_SEARCH_RESULTS_PATH.read_text(encoding="utf-8"))
 
-_ALBUM_TRACKS_PATH = Path(__file__).resolve().parents[3] / "apps" / "Spotify" / "data" / "albumTracks.json"
-_ALBUM_TRACKS: dict[str, Any] = json.loads(_ALBUM_TRACKS_PATH.read_text(encoding="utf-8"))
-
-_ARTIST_TRACKS_PATH = Path(__file__).resolve().parents[3] / "apps" / "Spotify" / "data" / "artistTracks.json"
-_ARTIST_TRACKS: dict[str, Any] = json.loads(_ARTIST_TRACKS_PATH.read_text(encoding="utf-8"))
+def _catalog() -> DeviceView:
+    """Catalog-only queries backed by the device server's Spotify module."""
+    return DeviceView("spotify", {})
 
 SPOTIFY_QUERY_CHANGES = ["spotify.currentTrack", "spotify.queue", "spotify.searchHistory"]
 SPOTIFY_PLAYLIST_CHANGES = ["spotify.customPlaylists"]
@@ -266,16 +261,16 @@ class Spotify(BaseApp):
         raise ValueError(f"Track '{title}' not found in known Spotify state")
 
     def search_local_tracks(self, query: str, *, limit: int | None = None) -> list[dict[str, Any]]:
-        """从 searchResults.json 按 query key 精确查找，与前端离线搜索顺序一致。
-        query 不在 searchResults.json 中时返回空列表（说明任务设计缺少对应离线缓存）。"""
+        """从 Spotify catalog 按 query key 精确查找，与前端离线搜索顺序一致。
+        query 不在 searchResults 中时返回空列表（说明任务设计缺少对应离线缓存）。"""
         query_text = str(query or "").strip()
         if not query_text:
             return []
-        entry = _SEARCH_RESULTS.get(query_text.lower())
-        results = list(entry.get("songs") or []) if entry else []
+        args: dict[str, Any] = {"query": query_text}
         if limit is not None:
-            return results[:limit]
-        return results
+            args["limit"] = int(limit)
+        results = _catalog().query("searchLocal", args)
+        return list(results) if isinstance(results, list) else []
 
     def new_liked_songs_vs_init(self) -> list[dict[str, Any]]:
         if not self.has_init:
@@ -383,9 +378,11 @@ class Spotify(BaseApp):
             "adele",
             "michael jackson",
         ]
+        counts = _catalog().query("searchSongCounts", {"keys": artist_keys})
+        counts_map = counts if isinstance(counts, dict) else {}
         candidates = [
             key for key in artist_keys
-            if len((_SEARCH_RESULTS.get(key) or {}).get("songs") or []) >= min_songs
+            if int(counts_map.get(key) or 0) >= min_songs
         ]
         if not candidates:
             raise ValueError(
@@ -699,28 +696,21 @@ class Spotify(BaseApp):
 
     @staticmethod
     def lookup_album_info(album_name: str) -> dict[str, Any] | None:
-        """从 searchResults.json + albumTracks.json 静态查找专辑信息。
+        """从 Spotify DeviceServer catalog 查找专辑信息。
 
         Returns {"title": str, "trackCount": int, "year": str} or None.
         """
-        query = album_name.strip().lower()
-        entry = _SEARCH_RESULTS.get(query, {})
-        for album in entry.get("albums", []):
-            cid = str(album.get("collectionId", ""))
-            album_data = _ALBUM_TRACKS.get(cid)
-            if album_data and isinstance(album_data.get("albumInfo"), dict):
-                return album_data["albumInfo"]
-        return None
+        info = _catalog().query("albumInfo", {"albumName": album_name})
+        return info if isinstance(info, dict) else None
 
     @staticmethod
     def lookup_artist_tracks(artist_name: str) -> list[dict[str, Any]] | None:
-        """从 artistTracks.json 静态查找艺人热门曲目。
+        """从 Spotify DeviceServer catalog 查找艺人热门曲目。
 
         Key 是 lowercase artist name（与前端 ArtistPage 一致）。
         Returns track list or None if not found.
         """
-        key = artist_name.strip().lower()
-        tracks = _ARTIST_TRACKS.get(key)
+        tracks = _catalog().query("artistTracks", {"artist": artist_name})
         if isinstance(tracks, list) and tracks:
             return tracks
         return None
@@ -742,9 +732,10 @@ class Spotify(BaseApp):
         if self.has_init:
             _append_from(self.init)
 
-        # 加入 searchResults.json 中所有已知歌曲（去重前追加，deduped 保证唯一）
-        for entry in _SEARCH_RESULTS.values():
-            tracks.extend(entry.get("songs") or [])
+        # 加入 Spotify catalog searchResults 中所有已知歌曲（去重前追加，deduped 保证唯一）
+        catalog_tracks = _catalog().query("allCatalogTracks", {})
+        if isinstance(catalog_tracks, list):
+            tracks.extend(catalog_tracks)
 
         deduped: dict[str, dict[str, Any]] = {}
         fallback: list[dict[str, Any]] = []

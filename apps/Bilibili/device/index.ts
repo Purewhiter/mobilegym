@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AppContext, AppModule, Catalog, DeviceRecord } from '../../../device/engine';
+import { DeviceError, type AppContext, type AppModule, type Catalog, type DeviceRecord } from '../../../device/engine';
 import { createBilibiliAssetResolver } from '../data/assets';
 import type {
   BilibiliSettings,
@@ -34,6 +34,9 @@ export interface BilibiliDeviceState {
 type Ctx = AppContext<BilibiliDeviceState>;
 
 export const BILIBILI_STATE_KEYS = ['user', 'settings'] as const satisfies readonly (keyof BilibiliDeviceState)[];
+const ALLOWED_BILIBILI_KEYS = new Set<string>(BILIBILI_STATE_KEYS);
+
+const normName = (value: unknown): string => String(value ?? '').trim().toLowerCase().replace(/ /g, '');
 
 interface VideoComments {
   comments: CommentReply[];
@@ -41,48 +44,142 @@ interface VideoComments {
 }
 
 interface BilibiliCatalogExtras {
+  dataDir: string;
+  resolveUrl: (raw: unknown) => unknown;
   tags: Record<string, string[]>;
   online: Record<string, string>;
-  comments: Record<string, VideoComments>;
-  /** Commenters are a fallback profile source (users who never uploaded). */
-  commenters: Map<string, UserInfo>;
+  /** Lazily loaded on first `videoDetail` call (~37 MB). */
+  comments: Record<string, VideoComments> | null;
+  /** Lazily loaded on first `profile` fallback miss (~32 MB). */
+  commenters: Map<string, UserInfo> | null;
   /** Author list in file order (search walks it). */
   authorList: UserInfo[];
   authorByName: Map<string, UserInfo>;
+  authorByNormName: Map<string, { mid: string; author: UserInfo }>;
+  videosByAuthor: Map<string, BilibiliVideo[]>;
   rankings: Record<string, RankingVideo[]>;
+  titleToBvid: Map<string, string>;
   /** Home "recommend" ids, the fallback for related videos. */
   recommendIds: string[];
 }
 
 // ── Catalog ─────────────────────────────────────────────────────────
 
+/** Mutate a freshly parsed JSON tree in-place to resolve asset URLs without cloning millions of nodes. */
+function resolveInPlace<T>(value: T, resolveUrl: (raw: unknown) => unknown): T {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      if (typeof item === 'string') {
+        const next = resolveUrl(item);
+        if (next !== item) value[i] = next;
+      } else if (item && typeof item === 'object') {
+        resolveInPlace(item, resolveUrl);
+      }
+    }
+    return value;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    for (const key in record) {
+      if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+      const child = record[key];
+      if (typeof child === 'string') {
+        const next = resolveUrl(child);
+        if (next !== child) record[key] = next;
+      } else if (child && typeof child === 'object') {
+        resolveInPlace(child, resolveUrl);
+      }
+    }
+  }
+  return value;
+}
+
+function getComments(ex: BilibiliCatalogExtras): Record<string, VideoComments> {
+  if (!ex.comments) {
+    ex.comments = resolveInPlace(
+      JSON.parse(readFileSync(join(ex.dataDir, 'videoComments.json'), 'utf8')) as Record<string, VideoComments>,
+      ex.resolveUrl,
+    );
+  }
+  return ex.comments;
+}
+
+function getCommenters(ex: BilibiliCatalogExtras): Map<string, UserInfo> {
+  if (!ex.commenters) {
+    const parsed = resolveInPlace(
+      JSON.parse(readFileSync(join(ex.dataDir, 'commenters.json'), 'utf8')) as Record<string, UserInfo>,
+      ex.resolveUrl,
+    );
+    ex.commenters = new Map(Object.entries(parsed));
+  }
+  return ex.commenters;
+}
+
 function loadCatalog(root: string, cdnBase: string): Catalog {
   const dataDir = join(root, 'apps', 'Bilibili', 'data');
-  const { resolveDeep } = createBilibiliAssetResolver(cdnBase);
-  const read = <T,>(name: string) => resolveDeep(JSON.parse(readFileSync(join(dataDir, name), 'utf8'))) as T;
+  const { resolveUrl } = createBilibiliAssetResolver(cdnBase);
+  const readRaw = <T,>(name: string) => JSON.parse(readFileSync(join(dataDir, name), 'utf8')) as T;
+  const readResolved = <T,>(name: string) => resolveInPlace(readRaw<T>(name), resolveUrl);
 
-  const videos = read<BilibiliVideo[]>('videos.json');
-  const authors = read<Record<string, UserInfo>>('authors.json');
-  const commenters = read<Record<string, UserInfo>>('commenters.json');
-  const recommend = JSON.parse(readFileSync(join(dataDir, 'recommend.json'), 'utf8')) as BilibiliVideo[];
+  const videos = readResolved<BilibiliVideo[]>('videos.json');
+  const authors = readResolved<Record<string, UserInfo>>('authors.json');
+  const recommend = readRaw<BilibiliVideo[]>('recommend.json');
+  const rankings = readResolved<Record<string, RankingVideo[]>>('rankings.json');
 
   const videosById = new Map<string, DeviceRecord>();
-  for (const video of videos) videosById.set(video.id, video as unknown as DeviceRecord);
+  const videosByAuthor = new Map<string, BilibiliVideo[]>();
+  for (const video of videos) {
+    videosById.set(video.id, video as unknown as DeviceRecord);
+    const authorName = String(video.author ?? '').trim();
+    if (authorName) {
+      let bucket = videosByAuthor.get(authorName);
+      if (!bucket) {
+        bucket = [];
+        videosByAuthor.set(authorName, bucket);
+      }
+      bucket.push(video);
+    }
+  }
+
   const authorsById = new Map<string, DeviceRecord>();
   const authorByName = new Map<string, UserInfo>();
+  const authorByNormName = new Map<string, { mid: string; author: UserInfo }>();
   for (const [mid, author] of Object.entries(authors)) {
     authorsById.set(mid, { ...author, id: mid } as unknown as DeviceRecord);
     if (!authorByName.has(author.name)) authorByName.set(author.name, author);
+    const normalized = normName(author.name);
+    if (normalized && !authorByNormName.has(normalized)) {
+      authorByNormName.set(normalized, { mid, author });
+    }
+  }
+
+  const titleToBvid = new Map<string, string>();
+  for (const items of Object.values(rankings)) {
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const bvid = item.id;
+      const titleKey = String(item.title ?? '').trim();
+      if (bvid && titleKey && !titleToBvid.has(titleKey)) {
+        titleToBvid.set(titleKey, String(bvid));
+      }
+    }
   }
 
   const extras: BilibiliCatalogExtras = {
-    tags: read('videoTags.json'),
-    online: read('videoOnline.json'),
-    comments: read('videoComments.json'),
-    commenters: new Map(Object.entries(commenters)),
+    dataDir,
+    resolveUrl,
+    tags: readRaw('videoTags.json'),
+    online: readRaw('videoOnline.json'),
+    comments: null,
+    commenters: null,
     authorList: Object.values(authors),
     authorByName,
-    rankings: read('rankings.json'),
+    authorByNormName,
+    videosByAuthor,
+    rankings,
+    titleToBvid,
     recommendIds: recommend.map(v => v.id),
   };
   return {
@@ -358,10 +455,31 @@ const queries: AppModule<BilibiliDeviceState>['queries'] = {
     return out;
   },
 
+  /** Lookup a catalog author by normalized display name (`{ mid, author }` or `null`). */
+  authorByName(ctx, args) {
+    const key = normName(args.name);
+    if (!key) return null;
+    return extras(ctx).authorByNormName.get(key) ?? null;
+  },
+
+  /** All catalog videos uploaded by `author` (exact trimmed author display name). */
+  videosByAuthor(ctx, args) {
+    const author = String(args.author ?? '').trim();
+    if (!author) return [];
+    return extras(ctx).videosByAuthor.get(author) ?? [];
+  },
+
+  /** Resolve a ranking video title (trimmed) to its bvid, or `null` if absent. */
+  bvidByTitle(ctx, args) {
+    const title = String(args.title ?? '').trim();
+    if (!title) return null;
+    return extras(ctx).titleToBvid.get(title) ?? null;
+  },
+
   /** A profile (author, else commenter) with its uploads merged with full video records. */
   profile(ctx, args) {
     const mid = String(args.mid ?? '');
-    const user = authorById(ctx, mid) ?? extras(ctx).commenters.get(mid);
+    const user = authorById(ctx, mid) ?? getCommenters(extras(ctx)).get(mid);
     if (!user) return { user: null, videos: [] };
     const videos = (user.videos || []).map(v => {
       const full = videoById(ctx, v.id);
@@ -374,7 +492,10 @@ const queries: AppModule<BilibiliDeviceState>['queries'] = {
   videoDetail(ctx, args) {
     const bvid = String(args.bvid ?? '');
     const collection = videoCollection(ctx);
-    const video = videoById(ctx, bvid) ?? videoById(ctx, collection.order[0]!)!;
+    const direct = videoById(ctx, bvid);
+    if (!direct && args.strict) return null;
+    const video = direct ?? videoById(ctx, collection.order[0]!);
+    if (!video) return null;
     const ex = extras(ctx);
 
     // Related: same partition first, then the home recommend list.
@@ -400,13 +521,14 @@ const queries: AppModule<BilibiliDeviceState>['queries'] = {
     }
 
     const author = video.author ? ex.authorByName.get(video.author) ?? null : null;
+    const comments = getComments(ex);
     return {
       bvid,
       video,
       related,
       tags: ex.tags[bvid] ?? [],
       online: ex.online[bvid] ?? null,
-      comments: ex.comments[bvid] ?? null,
+      comments: comments[bvid] ?? null,
       author,
     };
   },
@@ -484,8 +606,20 @@ export function createBilibiliModule(options: { cdnBase: string }): AppModule<Bi
     materialize() {},
     exportState: ctx => ctx.state,
     importState(raw) {
-      if (!raw || typeof raw !== 'object') throw new Error('bilibili state must be an object');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new DeviceError(400, 'bilibili state must be an object');
+      }
       const source = raw as Record<string, unknown>;
+      const unknown = Object.keys(source).filter((k) => !ALLOWED_BILIBILI_KEYS.has(k));
+      if (unknown.length > 0) {
+        throw new DeviceError(400, `bilibili state has unsupported key(s): ${unknown.join(', ')}`);
+      }
+      if (source.user !== undefined && (!source.user || typeof source.user !== 'object' || Array.isArray(source.user))) {
+        throw new DeviceError(400, 'bilibili state.user must be an object');
+      }
+      if (source.settings !== undefined && (!source.settings || typeof source.settings !== 'object' || Array.isArray(source.settings))) {
+        throw new DeviceError(400, 'bilibili state.settings must be an object');
+      }
       const state: Record<string, unknown> = {};
       for (const key of BILIBILI_STATE_KEYS) state[key] = source[key];
       return state as unknown as BilibiliDeviceState;

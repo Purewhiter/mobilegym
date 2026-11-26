@@ -4,6 +4,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { useLocale } from '@/apps/Bilibili/locale';
 import { useBilibiliStore } from '../state';
 import { useAuthorsByMid, useVideosByIds } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { BILIBILI_CONFIG, resolveBilibiliAssetUrl } from '../data';
 import type { UserInfo } from '../types';
 import { useSystemTime } from '../../../os/useSystemTime';
@@ -37,7 +38,7 @@ export const FollowingPage: React.FC = () => {
         () => [...new Set([...(user.followingList || []).map(u => String(u.mid)), ...RECOMMENDED_UP_MIDS])],
         [user.followingList],
     );
-    const { authors: AUTHOR_DATA } = useAuthorsByMid(authorMids);
+    const { authors: AUTHOR_DATA, error: authorsError, retry: retryAuthors } = useAuthorsByMid(authorMids);
     const neededVideoIds = useMemo(() => {
         const ids = new Set<string>((user.subscribedAnime || []).map(a => a.id));
         for (const follow of user.followingList || []) {
@@ -48,7 +49,12 @@ export const FollowingPage: React.FC = () => {
         }
         return [...ids];
     }, [AUTHOR_DATA, user.followingList, user.subscribedAnime]);
-    const { byId: videoById } = useVideosByIds(neededVideoIds);
+    const { byId: videoById, error: videosError, retry: retryVideos } = useVideosByIds(neededVideoIds);
+    const dataError = authorsError ?? videosError;
+    const retryData = () => {
+        if (authorsError) retryAuthors();
+        if (videosError) retryVideos();
+    };
     const text = locale === 'en'
         ? {
             title: 'Following',
@@ -175,6 +181,7 @@ export const FollowingPage: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto no-scrollbar" data-scroll-container="main" data-scroll-direction="vertical">
+                {Boolean(dataError) && <LoadErrorView compact onRetry={retryData} />}
                 {hasFollows ? (
                     <div className="flex flex-col">
                         <div className="bg-app-surface mb-2 py-3 px-4">

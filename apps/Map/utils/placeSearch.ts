@@ -1,6 +1,7 @@
 import { getPlaceTypeLabel } from '../constants';
 import type { ShoppingItem } from '../types';
 import { getDate as timeGetDate } from '../../../os/TimeService';
+import { netFetch } from '../../../os/NetworkService';
 import { getLocale } from '../locale';
 import { computeOpeningStatusFromPeriods, formatDistanceLabelMeters, googleLangCode } from './placeUtils';
 import { cachePlaceResults, parseOfflinePageToken, searchPlacesOffline } from './offlinePlaceStore';
@@ -132,7 +133,7 @@ export async function searchPlacesByText({
   }
   if (pageToken) body.pageToken = pageToken;
 
-  const resp = await fetch('https://places.googleapis.com/v1/places:searchText', {
+  const resp = await netFetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

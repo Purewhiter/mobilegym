@@ -4,6 +4,7 @@ const ChevronLeft = IcNavBack, Share2 = IcShare, Search = IcSearch, Download = I
 import { useSearchParams } from 'react-router-dom';
 import type { RankingVideo, BilibiliVideo } from '../data';
 import { useRankings } from '../hooks/useData';
+import { LoadErrorView } from '../components/LoadErrorView';
 import { useBilibiliGestures } from '../hooks/useBilibiliGestures';
 import { useVirtualList } from '../../../os/hooks/useVirtualList';
 import { routes } from '../routes';
@@ -194,7 +195,7 @@ export const RankingPage: React.FC = () => {
     const [searchParams] = useSearchParams();
     const activeTab = searchParams.get('tab') || '全站';
     const rankingKeys = useMemo(() => [activeTab], [activeTab]);
-    const { rankings: RANKING_DATA, videoById } = useRankings(rankingKeys);
+    const { rankings: RANKING_DATA, videoById, error, retry } = useRankings(rankingKeys);
 
     // Safely get data, fallback to empty array
     const videos = RANKING_DATA[activeTab] || [];
@@ -278,6 +279,8 @@ export const RankingPage: React.FC = () => {
                             );
                         })}
                     </div>
+                ) : error ? (
+                    <LoadErrorView onRetry={retry} />
                 ) : (
                     <div className="flex flex-col items-center justify-center h-64 text-gray-400">
                         <p>暂无数据</p>
