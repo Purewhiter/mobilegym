@@ -9,7 +9,7 @@ import {
 } from '../apps/WechatReading/pages/MyReadingPage';
 import wechatReadingDefaults from '../apps/WechatReading/data/defaults.json';
 import {
-  REDMI_NOTE12_TURBO_CHROME,
+  DEFAULT_DEVICE_CHROME,
   resolveDeviceChromeProfile,
   resolveStatusBarHeight,
 } from '../os/chrome/profiles';
@@ -229,11 +229,11 @@ describe('ActivityRouteHost migration for Clock and Calculator2', () => {
   });
 });
 
-describe('Redmi HyperOS chrome & status bar overlap fixes', () => {
+describe('Default device chrome & status bar overlap fixes', () => {
   it('resolves status bar height from active DeviceChromeProfile with framework fallback', () => {
-    const redmi = resolveDeviceChromeProfile({});
-    expect(redmi).toBe(REDMI_NOTE12_TURBO_CHROME);
-    expect(resolveStatusBarHeight(redmi, SIMULATOR_CONFIG.framework.statusBarHeight)).toBe(37);
+    const profile = resolveDeviceChromeProfile({});
+    expect(profile).toBe(DEFAULT_DEVICE_CHROME);
+    expect(resolveStatusBarHeight(profile, SIMULATOR_CONFIG.framework.statusBarHeight)).toBe(37);
     expect(resolveStatusBarHeight(null, SIMULATOR_CONFIG.framework.statusBarHeight)).toBe(40);
   });
 

@@ -6,7 +6,7 @@ import { getAppManifest } from '../data/appRegistry';
 import { AppIcon } from '../components/AppIcon';
 import { useOsStateStore } from '../OsStateStore';
 import type { DeviceChromeProfile } from './profiles';
-import { REDMI_CHROME_ASSETS as assets, REDMI_CHROME_ASSET_METRICS as metrics } from './nativeAssets';
+import { DEVICE_CHROME_ASSETS as assets, DEVICE_CHROME_ASSET_METRICS as metrics } from './nativeAssets';
 import './nativeChrome.css';
 
 type AssetName = keyof typeof assets;
@@ -21,9 +21,9 @@ function NativeBattery({ state, saver, light }: { state: StatusBarDynamicState; 
   const special = charged || saver || low;
   const progress = charged ? 'charging' : saver ? 'power_save' : low ? 'low' : `normal${light ? '' : '_dark'}`;
   const background = asset(`hollow_battery_meter_normal${light ? '' : '_dark'}`);
-  // Shipped getRealCornerRadiusTranX casts the physical-pixel translation to int.
+  // Quantize progress mask translation to integer physical pixels.
   const translate = Math.trunc((1 - level / 100) * -69) * (level === 0 ? 2 : 1) / 3;
-  const text = <text x={(28 - 4 / 3) / 2} y={13.6576} textAnchor="middle" style={{ fontFamily: 'NativeChromeMiSans', fontSize: 9.599976, fontVariationSettings: "'wght' 620", fontWeight: 400 }}>{level}</text>;
+  const text = <text x={(28 - 4 / 3) / 2} y={13.6576} textAnchor="middle" style={{ fontFamily: 'NativeChromeDigits', fontSize: 9.599976, fontVariationSettings: "'wght' 620", fontWeight: 400 }}>{level}</text>;
   return <svg data-native-battery="true" width={28} height={20} viewBox="0 0 28 20" aria-label={`battery ${level}`}>
     <defs>
       <mask id={`${id}progress`} maskUnits="userSpaceOnUse" x="0" y="0" width="28" height="20"><image href={assets.hollow_battery_meter_radius} x={translate} width="28" height="20" /></mask>
@@ -38,7 +38,7 @@ function NativeBattery({ state, saver, light }: { state: StatusBarDynamicState; 
   </svg>;
 }
 
-/** Shipped SystemUI drawables with the captured Redmi window's physical geometry / 3. */
+/** Default vector status bar using the active device chrome profile geometry. */
 export function DeviceStatusBar({ profile, time, light, quickSettings: qs, state, zIndex }: {
   profile: DeviceChromeProfile; time: string; light: boolean; quickSettings: QuickSettingsState; state: StatusBarDynamicState; zIndex: number;
 }) {
@@ -62,7 +62,7 @@ export function DeviceStatusBar({ profile, time, light, quickSettings: qs, state
   const mobileType = { e: 'E', '3g': '3G', '4g': '4G', '4g_lte': '4G', lte: 'LTE', '5g': '5G', none: '' }[state.mobileDataType];
   return <div data-device-chrome-profile={profile.id} data-native-status-bar="true" className="absolute top-0 w-full pointer-events-none" style={{ height: metric.height, zIndex, color: foreground }}>
     <div style={{ position: 'absolute', left: metric.clockLeft, top: metric.clockTop, height: metric.clockHeight, display: 'flex', alignItems: 'center' }}>
-      <span data-native-clock="true" style={{ position: 'relative', display: 'inline-block', fontFamily: 'NativeChromeMiSans', fontSize: metric.clockFontSize, fontVariationSettings: "'wght' 425", fontWeight: 400, lineHeight: `${metric.clockHeight}px`, whiteSpace: 'nowrap' }}>
+      <span data-native-clock="true" style={{ position: 'relative', display: 'inline-block', fontFamily: 'NativeChromeDigits', fontSize: metric.clockFontSize, fontVariationSettings: "'wght' 425", fontWeight: 400, lineHeight: `${metric.clockHeight}px`, whiteSpace: 'nowrap' }}>
         <span aria-hidden="true" style={{ visibility: 'hidden' }}>{time.replace(/^0(?=\d:)/, '')}</span>
         <svg width="100%" height={metric.clockHeight} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}><text x="0" y={56 / 3} fill="currentColor">{time.replace(/^0(?=\d:)/, '')}</text></svg>
       </span>
@@ -79,12 +79,12 @@ export function DeviceStatusBar({ profile, time, light, quickSettings: qs, state
       {qs.nfcEnabled && renderIcon('stat_sys_nfc')}
       {qs.bluetoothEnabled && renderIcon('stat_sys_data_bluetooth')}
       {qs.airplaneModeEnabled ? renderIcon('stat_sys_signal_flightmode') : state.noSim ? renderIcon('stat_sys_no_sim') : <div data-native-mobile="true" style={{ position: 'relative', width: mobileTypeVisible ? 70 / 3 : 20, height: 20 }}>
-        {mobileTypeVisible && <svg data-native-mobile-type="true" width={29 / 3} height={19 / 3} viewBox="0 0 29 19" style={{ position: 'absolute', top: 5 / 3, left: 0, overflow: 'visible' }}><text x="0" y="19" fill="currentColor" style={{ fontFamily: 'NativeChromeMiSans', fontSize: 21, fontVariationSettings: "'wght' 660", fontWeight: 400 }}>{mobileType}</text></svg>}
+        {mobileTypeVisible && <svg data-native-mobile-type="true" width={29 / 3} height={19 / 3} viewBox="0 0 29 19" style={{ position: 'absolute', top: 5 / 3, left: 0, overflow: 'visible' }}><text x="0" y="19" fill="currentColor" style={{ fontFamily: 'NativeChromeDigits', fontSize: 21, fontVariationSettings: "'wght' 660", fontWeight: 400 }}>{mobileType}</text></svg>}
         <img data-native-icon="signal" src={asset(iconName(`stat_sys_signal_${Math.max(0, Math.min(4, state.signalLevel))}`, light))} alt="" style={{ position: 'absolute', right: 0, top: 0, width: 20, height: 20 }} />
       </div>}
       {qs.wifiEnabled && <div data-native-wifi="true" style={{ width: 20, height: 20, position: 'relative' }}>
         <img data-native-icon="wifi" src={asset(iconName(`stat_sys_wifi_signal_${Math.max(0, Math.min(3, state.wifiLevel))}`, light))} alt="" width="20" height="20" />
-        {wifiStandard !== undefined && wifiStandard >= 4 && wifiStandard <= 7 && <svg data-native-wifi-standard="true" width={22 / 3} height={34 / 3} viewBox="0 0 22 34" style={{ position: 'absolute', left: 38 / 3, top: 26 / 3 }}><text x="0" y="23" fill="currentColor" style={{ fontFamily: 'NativeChromeMiSans', fontSize: 17, fontVariationSettings: "'wght' 660", fontWeight: 400 }}>{wifiStandard}</text></svg>}
+        {wifiStandard !== undefined && wifiStandard >= 4 && wifiStandard <= 7 && <svg data-native-wifi-standard="true" width={22 / 3} height={34 / 3} viewBox="0 0 22 34" style={{ position: 'absolute', left: 38 / 3, top: 26 / 3 }}><text x="0" y="23" fill="currentColor" style={{ fontFamily: 'NativeChromeDigits', fontSize: 17, fontVariationSettings: "'wght' 660", fontWeight: 400 }}>{wifiStandard}</text></svg>}
       </div>}
       <NativeBattery state={state} saver={qs.batterySaverEnabled} light={light} />
       {(state.charging || state.fastCharging) && <img data-native-charging="true" src={asset(`hollow_battery_meter_${state.fastCharging ? 'quick_charging' : 'charging'}${light ? '' : '_dark'}`)} alt="" style={{ width: metric.chargeWidth, height: metric.batteryHeight }} />}

@@ -1,10 +1,10 @@
 export const DEVICE_CHROME_PROFILE_PREFERENCE = 'device_chrome_profile';
 export const DEVICE_CHROME_SNAPSHOT_PREFERENCE = 'device_chrome_snapshot';
-export const REDMI_NOTE12_TURBO_CHROME_ID = 'redmi-note12-turbo-hyperos3';
+export const DEFAULT_DEVICE_CHROME_ID = 'default';
 
 export interface DeviceChromeProfile {
   id: string;
-  sourceDevice: { model: string; device: string; systemVersion: string; physicalSize: readonly [number, number]; pixelsPerCssPixel: number };
+  display: { physicalSize: readonly [number, number]; pixelsPerCssPixel: number };
   statusBar: {
     height: number;
     clockLeft: number;
@@ -23,10 +23,10 @@ export interface DeviceChromeProfile {
 
 const px = (physical: number) => physical / 3;
 
-export const REDMI_NOTE12_TURBO_CHROME: DeviceChromeProfile = {
-  id: REDMI_NOTE12_TURBO_CHROME_ID,
-  sourceDevice: { model: '23049RAD8C', device: 'marble', systemVersion: 'OS3.0.1.0.VMRCNXM', physicalSize: [1080, 2400], pixelsPerCssPixel: 3 },
-  // StatusBar / NavigationBar0 typed window snapshots and shipped SystemUI.
+export const DEFAULT_DEVICE_CHROME: DeviceChromeProfile = {
+  id: DEFAULT_DEVICE_CHROME_ID,
+  display: { physicalSize: [1080, 2400], pixelsPerCssPixel: 3 },
+  // Default 1080x2400 @3x device status bar and gesture bar geometry.
   statusBar: {
     height: px(111), clockLeft: px(71), clockTop: px(14), clockHeight: px(80), clockFontSize: px(42),
     rightInset: px(62), iconsTop: px(24), iconSide: px(60), batteryWidth: px(84), batteryHeight: px(60), chargeWidth: px(24),
@@ -35,7 +35,7 @@ export const REDMI_NOTE12_TURBO_CHROME: DeviceChromeProfile = {
 };
 
 export const DEVICE_CHROME_PROFILES: Readonly<Record<string, DeviceChromeProfile>> = {
-  [REDMI_NOTE12_TURBO_CHROME_ID]: REDMI_NOTE12_TURBO_CHROME,
+  [DEFAULT_DEVICE_CHROME_ID]: DEFAULT_DEVICE_CHROME,
 };
 
 /** A recorded compositor/drawing state, scoped to one profile and foreground app. */
@@ -47,7 +47,7 @@ export function withDeviceChromeSnapshot(profile: DeviceChromeProfile | null, va
   if (!offset || typeof offset !== 'object' || Array.isArray(offset)) return profile;
   const { x, y } = offset as Record<string, unknown>;
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 30 || Math.abs(y) > 30) return profile;
-  const scale = profile.sourceDevice.pixelsPerCssPixel;
+  const scale = profile.display.pixelsPerCssPixel;
   return { ...profile, gesture: { ...profile.gesture, rasterOffsetX: x / scale, rasterOffsetY: y / scale } };
 }
 
@@ -56,14 +56,14 @@ function explicitProfile(id: string): DeviceChromeProfile | null {
 }
 
 /**
- * System-wide chrome: the captured device chrome is the global default for the
+ * System-wide chrome: the default device chrome profile is used across the
  * launcher, recents and every app. Only an explicit preference changes it
  * (`legacy` or an unknown ID falls back to the legacy drawn status bar).
  */
 export function resolveDeviceChromeProfile(input: { preference?: unknown }): DeviceChromeProfile | null {
   const preference = typeof input.preference === 'string' ? input.preference.trim() : '';
   if (preference && preference !== 'auto') return explicitProfile(preference);
-  return REDMI_NOTE12_TURBO_CHROME;
+  return DEFAULT_DEVICE_CHROME;
 }
 
 /** Active status bar height in CSS px: follows the active chrome profile, falling back to framework default. */

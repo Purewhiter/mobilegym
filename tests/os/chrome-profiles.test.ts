@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { REDMI_NOTE12_TURBO_CHROME_ID as id, resolveDeviceChromeProfile, withDeviceChromeSnapshot } from '../../os/chrome/profiles';
+import { DEFAULT_DEVICE_CHROME_ID as id, resolveDeviceChromeProfile, withDeviceChromeSnapshot } from '../../os/chrome/profiles';
 
 describe('device chrome profile selection', () => {
-  it('uses the captured device chrome system-wide by default', () => {
+  it('uses the default device chrome system-wide by default', () => {
     expect(resolveDeviceChromeProfile({})?.id).toBe(id);
     expect(resolveDeviceChromeProfile({ preference: 'auto' })?.id).toBe(id);
   });

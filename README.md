@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/73bad0c9-7f55-42a2-8e4e-30149b4dfb33
 
 ## 📰 News
 
-- **`2026-11-23`** 🚀 `v0.2.0` + `data-v0.2.0` — shared **device server** architecture (`device/`), Fragment-like back stacks (`ActivityRouteHost`), Redmi HyperOS chrome, mirrored offline X & Reddit media (`data-v0.2.0`), and task/judge alignments. See [`CHANGELOG.md`](CHANGELOG.md).
+- **`2026-11-23`** 🚀 `v0.2.0` + `data-v0.2.0` — shared **device server** architecture (`device/`), Fragment-like back stacks (`ActivityRouteHost`), updated default device chrome, mirrored offline X & Reddit media (`data-v0.2.0`), and task/judge alignments. See [`CHANGELOG.md`](CHANGELOG.md).
 - **`2026-08-21`** 🎉 Our paper has been accepted to the **EMNLP 2026 Main Conference**.
 - **`2026-06-27`** 🚀 `v0.1.0` released — our first stable release, shipping the **online RL training code** ([`mobilegym-rl/`](mobilegym-rl)).
 - **`2026-05`** 🎉 Code and benchmark released.

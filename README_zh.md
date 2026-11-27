@@ -27,7 +27,7 @@
 
 ## 📰 动态
 
-- **`2026-11-23`** 🚀 `v0.2.0` + `data-v0.2.0` —— 引入共享 **Device Server** 架构（`device/`）、类 Fragment 路由栈（`ActivityRouteHost`）、Redmi HyperOS 状态栏/导航栏、离线镜像的 X / Reddit 媒体数据集（`data-v0.2.0`）以及多项任务与判题对齐。详见 [`CHANGELOG.md`](CHANGELOG.md)。
+- **`2026-11-23`** 🚀 `v0.2.0` + `data-v0.2.0` —— 引入共享 **Device Server** 架构（`device/`）、类 Fragment 路由栈（`ActivityRouteHost`）、新版默认状态栏/导航栏、离线镜像的 X / Reddit 媒体数据集（`data-v0.2.0`）以及多项任务与判题对齐。详见 [`CHANGELOG.md`](CHANGELOG.md)。
 - **`2026-08-21`** 🎉 我们的论文被 **EMNLP 2026 Main Conference** 接收。
 - **`2026-06-27`** 🚀 发布 `v0.1.0` 版本 —— 首个稳定版本，开源 **在线 RL 训练代码**（[`mobilegym-rl/`](mobilegym-rl)）。
 - **`2026-05`** 🎉 代码、benchmark 与 Sim-to-Real 配方正式开源。
