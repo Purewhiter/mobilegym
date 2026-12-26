@@ -1,12 +1,15 @@
+import base64
 import logging
 import uuid
+from io import BytesIO
 
 import numpy as np
 import torch
+from PIL import Image
 from verl.protocol import DataProto
 from verl.utils.torch_functional import pad_sequence_to_length
 
-from rllm.agents.agent import Episode, Trajectory, TrajectoryGroup
+from rllm.agents.agent import Episode, Step, Trajectory, TrajectoryGroup
 from rllm.experimental.rollout import VerlEngine
 from rllm.experimental.verl.dataclass import AccumulatedData, ProcessedStepData
 from rllm.workflows.workflow import TerminationReason
@@ -214,13 +217,70 @@ def _batch_tensors_and_build_data_proto(accumulated: AccumulatedData, pad_token_
     )
 
 
-def _process_trajectory(trajectory: Trajectory, task_id: str, accumulated: AccumulatedData) -> int:
+def _decode_gateway_image(image_url, step_id: str) -> Image.Image:
+    # Replaying a trace must not fetch a remote URL or open a local path.
+    url = image_url.get("url") if isinstance(image_url, dict) else None
+    if not isinstance(url, str) or not url.startswith("data:image/") or ";base64," not in url:
+        raise ValueError(f"Step {step_id}: expected an inline image data URL")
+    try:
+        with Image.open(BytesIO(base64.b64decode(url.split(";base64,", 1)[1], validate=True))) as image:
+            return image.convert("RGB")
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"Step {step_id}: invalid inline image") from exc
+
+
+def _step_multi_modal_inputs(step: Step, processor, max_prompt_length: int) -> dict:
+    """Replay inline screenshots without re-tokenizing the gateway's prompt."""
+    if step.model_output.multi_modal_inputs:
+        return step.model_output.multi_modal_inputs
+    if processor is not None and "Qwen3VLProcessor" not in type(processor).__name__:
+        return {}
+
+    # trace_record_to_step appends the assistant response after the captured request.
+    images = []
+    for message in step.chat_completions[:-1]:
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if not isinstance(part, dict) or part.get("type") != "image_url":
+                continue
+            if processor is None:
+                raise ValueError(f"Step {step.id}: cannot replay images without a processor")
+            images.append(_decode_gateway_image(part.get("image_url"), step.id))
+
+    prompt = step.model_output.prompt_ids
+    if not images:
+        if processor is not None and processor.image_token_id in prompt:
+            raise ValueError(f"Step {step.id}: missing images for captured image tokens")
+        return {}
+
+    inputs = processor.image_processor(images=images, return_tensors="pt")
+    grid = inputs["image_grid_thw"]
+    # Each screenshot must match its own surviving vision span, even when
+    # different image orders would produce the same total number of tokens.
+    lengths = (grid.prod(dim=1) // processor.image_processor.merge_size**2).tolist()
+    ids = prompt[-max_prompt_length:]
+    starts = [i + 1 for i, token in enumerate(ids) if token == processor.vision_start_token_id]
+    if len(starts) != len(lengths) or prompt.count(processor.image_token_id) != sum(lengths):
+        raise ValueError(f"Step {step.id}: image count or token count does not match the prompt")
+    for start, length in zip(starts, lengths, strict=True):
+        if ids[start : start + length + 1] != [processor.image_token_id] * length + [processor.vision_end_token_id]:
+            raise ValueError(f"Step {step.id}: image grid does not match the captured token span")
+
+    inputs["images_seqlens"] = torch.repeat_interleave(grid[:, 1] * grid[:, 2], grid[:, 0])
+    return dict(inputs)
+
+
+def _process_trajectory(trajectory: Trajectory, task_id: str, accumulated: AccumulatedData, processor, max_prompt_length: int) -> int:
     """Processes a trajectory and returns an AccumulatedData.
 
     Args:
         trajectory: Trajectory to process.
         task_id: Task identifier corresponding to the episode.
         accumulated: AccumulatedData to process the trajectory into.
+        processor: Optional multimodal processor used for rollout.
+        max_prompt_length: Left truncation boundary for the captured prompt.
     Returns:
         n_steps: The number of steps in the trajectory.
     """
@@ -244,7 +304,6 @@ def _process_trajectory(trajectory: Trajectory, task_id: str, accumulated: Accum
         response_ids = torch.tensor(step.model_output.completion_ids, dtype=torch.long)
         mask = torch.ones_like(response_ids, dtype=torch.long)
         step_reward = step.reward
-        multi_modal_inputs = step.model_output.multi_modal_inputs or {}
         step_id = f"{trajectory_id}_step{step_idx}"
 
         step_data = ProcessedStepData(
@@ -253,7 +312,7 @@ def _process_trajectory(trajectory: Trajectory, task_id: str, accumulated: Accum
             mask=mask,
             step_reward=step_reward,
             step_id=step_id,
-            multi_modal_inputs=multi_modal_inputs,
+            multi_modal_inputs=_step_multi_modal_inputs(step, processor, max_prompt_length),
             advantage=step.advantage,
             logprobs=step.model_output.logprobs,
         )
@@ -271,13 +330,15 @@ def _process_trajectory(trajectory: Trajectory, task_id: str, accumulated: Accum
     return added_steps
 
 
-def _process_episode(episode: Episode, task_id: str, accumulated: AccumulatedData) -> int:
+def _process_episode(episode: Episode, task_id: str, accumulated: AccumulatedData, processor, max_prompt_length: int) -> int:
     """Processes an episode and returns an AccumulatedData.
 
     Args:
         episode: Episode to process.
         task_id: Task identifier corresponding to the episode.
         accumulated: AccumulatedData to process the episode into.
+        processor: Optional multimodal processor used for rollout.
+        max_prompt_length: Left truncation boundary for the captured prompt.
     Returns:
         repeated_count: The total steps in this episode.
     """
@@ -291,7 +352,7 @@ def _process_episode(episode: Episode, task_id: str, accumulated: AccumulatedDat
         return 0
 
     for trajectory in episode.trajectories:
-        n_steps = _process_trajectory(trajectory, task_id, accumulated)
+        n_steps = _process_trajectory(trajectory, task_id, accumulated, processor, max_prompt_length)
         total_steps += n_steps
 
     # Extend episode-level data for all steps in this episode
@@ -304,11 +365,11 @@ def _process_episode(episode: Episode, task_id: str, accumulated: AccumulatedDat
     return total_steps
 
 
-def _process_trajectory_group(trajectory_group: TrajectoryGroup, task_id: str, accumulated: AccumulatedData) -> int:
+def _process_trajectory_group(trajectory_group: TrajectoryGroup, task_id: str, accumulated: AccumulatedData, processor, max_prompt_length: int) -> int:
     """Processes a trajectory group and returns an AccumulatedData."""
     total_steps = 0
     for trajectory in trajectory_group.trajectories:
-        n_steps = _process_trajectory(trajectory, task_id, accumulated)
+        n_steps = _process_trajectory(trajectory, task_id, accumulated, processor, max_prompt_length)
         total_steps += n_steps
 
     # Extend episode-level data for all steps in this trajectory group
@@ -347,7 +408,7 @@ def transform_episodes_to_dataproto(
     accumulated = AccumulatedData()
     for episode in episodes:
         task_id = episode.task_id
-        total_steps = _process_episode(episode, task_id, accumulated)
+        total_steps = _process_episode(episode, task_id, accumulated, processor, max_prompt_length)
         accumulated.repeat_counts.append(total_steps)
 
     assert hasattr(tokenizer, "pad_token_id"), "Tokenizer must have a pad token ID"
@@ -371,7 +432,7 @@ def transform_trajectory_groups_to_dataproto(
     accumulated = AccumulatedData()
     for trajectory_group in trajectory_groups:
         task_id = trajectory_group.task_id
-        total_steps = _process_trajectory_group(trajectory_group, task_id, accumulated)
+        total_steps = _process_trajectory_group(trajectory_group, task_id, accumulated, processor, max_prompt_length)
         accumulated.repeat_counts.append(total_steps)
 
     assert tokenizer is not None and hasattr(tokenizer, "pad_token_id"), "Tokenizer must have a pad token ID"
